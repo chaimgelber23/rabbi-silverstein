@@ -168,7 +168,7 @@ export default function AudioPlayer({
           <div className="flex items-center justify-center gap-5">
             <button onClick={onSkipBack} aria-label="Back 10 seconds" className="shrink-0 w-10 h-10 flex items-center justify-center text-white/60 hover:text-white transition-colors rounded-full hover:bg-white/10" title="Back 10s">
               <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none">
-                <path d="M12.5 8V4L6 9l6.5 5v-4c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H5c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z" fill="currentColor" transform="scale(-1,1) translate(-24,0)" />
+                <path d="M12.5 8V4L6 9l6.5 5v-4c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H5c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z" fill="currentColor" />
                 <text x="12" y="15.5" textAnchor="middle" fill="currentColor" fontSize="7" fontWeight="700" fontFamily="system-ui, sans-serif">10</text>
               </svg>
             </button>
@@ -183,7 +183,7 @@ export default function AudioPlayer({
 
             <button onClick={onSkipForward} aria-label="Forward 10 seconds" className="shrink-0 w-10 h-10 flex items-center justify-center text-white/60 hover:text-white transition-colors rounded-full hover:bg-white/10" title="Forward 10s">
               <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none">
-                <path d="M12.5 8V4L6 9l6.5 5v-4c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H5c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z" fill="currentColor" />
+                <path d="M12.5 8V4L6 9l6.5 5v-4c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H5c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z" fill="currentColor" transform="scale(-1,1) translate(-24,0)" />
                 <text x="12" y="15.5" textAnchor="middle" fill="currentColor" fontSize="7" fontWeight="700" fontFamily="system-ui, sans-serif">10</text>
               </svg>
             </button>
