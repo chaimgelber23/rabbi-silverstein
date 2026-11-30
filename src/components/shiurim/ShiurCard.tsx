@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { Shiur } from "@/lib/types";
 import { getProgressPercentage, isInProgress } from "@/lib/progress";
 import { canonicalSeriesSlug } from "@/lib/seriesConfig";
+import { hasLearnAlong } from "@/lib/learnAlong";
 
 function formatDate(isoDate: string): string {
   // timeZone:'UTC' pins the calendar date so the server (UTC) and the client
@@ -112,6 +113,9 @@ export default function ShiurCard({
             <span>{formatDate(shiur.pubDate)}</span>
             <span>·</span>
             <span>{formatDuration(shiur.duration)}</span>
+            {hasLearnAlong(shiur.title) && (
+              <span className="ml-1 text-[11px] font-bold text-amber-text bg-amber/15 rounded-full px-2 py-0.5">Learn along</span>
+            )}
             {progressPercent >= 100 && (
               <>
                 <span>·</span>

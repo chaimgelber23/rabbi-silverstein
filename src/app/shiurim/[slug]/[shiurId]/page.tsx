@@ -4,6 +4,8 @@ import type { Shiur } from "@/lib/types";
 import { getShiurById, getSeriesShiurim, getGroupShiurim } from "@/lib/seriesData";
 import { getSeriesBySlugWithCustom, getGroupInfoWithCustom } from "@/lib/seriesConfigServer";
 import ShiurActions from "@/components/shiurim/ShiurActions";
+import LearnAlong from "@/components/shiurim/LearnAlong";
+import { getLearnAlong } from "@/lib/learnAlongData";
 import { SITE_URL } from "@/lib/site";
 
 export const revalidate = 3600;
@@ -83,6 +85,9 @@ export default async function ShiurPage({
 
   const summary = shiur.summary?.trim() || shiur.description?.trim();
   const takeaway = shiur.takeaway?.trim();
+  const learnAlong = getLearnAlong(shiur.title);
+  // Learn-along pages are wider so the steps and the source can sit side by side on a computer.
+  const width = learnAlong ? "max-w-5xl" : "max-w-3xl";
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -120,7 +125,7 @@ export default async function ShiurPage({
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd) }} />
 
       <section className="bg-brown py-16 px-6">
-        <div className="max-w-3xl mx-auto">
+        <div className={`${width} mx-auto`}>
           <nav className="text-sm text-white/50 mb-6">
             <Link href="/" className="hover:text-amber transition-colors">Shiurim</Link>
             {seriesName && (
@@ -136,8 +141,12 @@ export default async function ShiurPage({
       </section>
 
       <section className="py-10 px-6 bg-cream">
-        <div className="max-w-3xl mx-auto">
+        <div className={`${width} mx-auto`}>
           <ShiurActions shiur={shiur} seriesSlug={slug} seriesShiurim={ordered} />
+
+          {learnAlong ? (
+            <LearnAlong shiur={shiur} seriesSlug={slug} seriesShiurim={ordered} data={learnAlong} />
+          ) : null}
 
           {summary ? (
             <div className="mt-8 bg-white border border-amber/15 rounded-xl p-6">

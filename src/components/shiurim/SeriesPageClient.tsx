@@ -64,6 +64,14 @@ export default function SeriesPageClient({ series, shiurim, navSections }: {
 
       <section className="py-12 px-6 bg-cream">
         <div className="max-w-6xl mx-auto">
+          {series.slug === "bitachon-chabura" && (
+            <div className="mb-6 flex items-center gap-3 bg-amber/10 border border-amber/35 rounded-xl px-4 py-3 text-brown text-sm leading-relaxed">
+              <svg className="w-5 h-5 text-amber-text shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.25C10.4 5 8.2 4.5 5 4.5v13c3.2 0 5.4.5 7 1.75m0-13C13.6 5 15.8 4.5 19 4.5v13c-3.2 0-5.4.5-7 1.75m0-13v13" />
+              </svg>
+              <span><b className="font-semibold">Learn along:</b> open a shiur and the sources come up on screen as the Rav reads them.</span>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-3 mb-8">
             {recommendedShiur.lastListenedShiur && (
               <button onClick={() => {

@@ -230,7 +230,8 @@ export const SERIES: SeriesDef[] = [
     name: "Bitachon Chabura",
     description:
       "Rabbi Silverstein's weekly Bitachon chabura — a deeper, shiur-by-shiur journey through trust in Hashem.",
-    patterns: [/^Bitachon\s+Shiur/i],
+    // The feed sometimes spells it "Shuir" (Bitachon Shuir 22).
+    patterns: [/^Bitachon\s+Sh(?:iu|ui)r/i],
     group: "bitachon",
     navType: "sequential",
     sortDefault: "oldest",
@@ -252,7 +253,7 @@ export const SERIES: SeriesDef[] = [
     name: "Weekly Bitachon",
     description:
       "Short chizuk on Bitachon — strengthening trust in Hashem drawn from the Parsha and Moadim.",
-    patterns: [/^Bitachon\b(?!\s+Shiur)/i, /^7\s*min.*chizuk/i],
+    patterns: [/^Bitachon\b(?!\s+Sh(?:iu|ui)r)/i, /^7\s*min.*chizuk/i],
     group: "bitachon",
     navType: "sequential",
     sortDefault: "newest",
