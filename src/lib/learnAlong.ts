@@ -6,9 +6,18 @@ export interface LearnAlongSource {
   label: string;
   /** Hebrew from Sefaria split around the Rav's words: [before, his words, after]. */
   he: [string, string, string];
+  /** One line on why this source matters here. */
+  why?: string;
   /** Sefaria's English, when Sefaria has one. */
   en?: string;
 }
+
+/** A picture for a big moment, the same four kinds as the interactive pages. */
+export type LearnAlongVisual =
+  | { type: "pairs"; title: string; rows: { a: string; b: string; ref?: string }[] }
+  | { type: "compare"; title: string; left: { title: string; items: string[] }; right: { title: string; items: string[] } }
+  | { type: "list"; title: string; items: string[] }
+  | { type: "timeline"; title: string; items: { label: string; sub?: string }[] };
 
 export interface LearnAlongStep {
   start: number;
@@ -16,11 +25,14 @@ export interface LearnAlongStep {
   label: string;
   rav: string[];
   sources: LearnAlongSource[];
+  visual?: LearnAlongVisual;
 }
 
 export interface LearnAlongShiur {
   n: number;
   steps: LearnAlongStep[];
+  glossary: { term: string; title: string; meaning: string }[];
+  quiz: { q: string; a: string; step: number }[];
 }
 
 /** "Bitachon Shiur 19 | ..." -> 19. The feed sometimes spells it "Shuir". */

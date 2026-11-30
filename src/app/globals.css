@@ -76,8 +76,3 @@ body {
     scroll-behavior: auto !important;
   }
 }
-
-@keyframes la-rise {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: none; }
-}

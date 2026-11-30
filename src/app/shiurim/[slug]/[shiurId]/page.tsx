@@ -87,7 +87,7 @@ export default async function ShiurPage({
   const takeaway = shiur.takeaway?.trim();
   const learnAlong = getLearnAlong(shiur.title);
   // Learn-along pages are wider so the steps and the source can sit side by side on a computer.
-  const width = learnAlong ? "max-w-5xl" : "max-w-3xl";
+  const width = learnAlong ? "max-w-6xl" : "max-w-3xl";
 
   const jsonLd = {
     "@context": "https://schema.org",
