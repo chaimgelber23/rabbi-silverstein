@@ -2,10 +2,11 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { Shiur } from "@/lib/types";
 import { getProgressPercentage, isInProgress } from "@/lib/progress";
 import { canonicalSeriesSlug } from "@/lib/seriesConfig";
-import { hasLearnAlong } from "@/lib/learnAlong";
+import { hasLearnAlong, shiurHref } from "@/lib/learnAlong";
 
 function formatDate(isoDate: string): string {
   // timeZone:'UTC' pins the calendar date so the server (UTC) and the client
@@ -34,7 +35,11 @@ export default function ShiurCard({
 }) {
   const [progressPercent, setProgressPercent] = useState(0);
   const [inProg, setInProg] = useState(false);
-  const detailHref = `/shiurim/${canonicalSeriesSlug(shiur)}/${encodeURIComponent(shiur.id)}`;
+  const detailHref = shiurHref(canonicalSeriesSlug(shiur), shiur);
+  const router = useRouter();
+  // A learn-along shiur plays on its own page, so the sources come up as he reads them.
+  const learnAlong = hasLearnAlong(shiur.title);
+  const openPage = () => { if (learnAlong) router.push(detailHref); };
 
   useEffect(() => {
     // Progress lives in localStorage (client-only) — must be read after mount,
@@ -68,7 +73,7 @@ export default function ShiurCard({
 
         {/* ── Play / Pause button ── */}
         <button
-          onClick={() => onPlay(shiur)}
+          onClick={() => { onPlay(shiur); if (!isCurrentlyPlaying) openPage(); }}
           aria-label={isCurrentlyPlaying ? "Pause" : isCurrent ? "Resume" : "Play"}
           className="relative flex-shrink-0 w-11 h-11 rounded-full flex items-center justify-center
                      transition-transform duration-150 hover:scale-105 active:scale-95
@@ -101,14 +106,12 @@ export default function ShiurCard({
         </button>
 
         {/* ── Title + meta + progress ── */}
-        <div className="flex-1 min-w-0">
-          <Link href={detailHref} className="block">
+        <Link href={detailHref} className="block flex-1 min-w-0">
             <h3 className={`font-bold text-sm leading-snug line-clamp-2 mb-0.5 transition-colors hover:text-amber-text ${
               isCurrent ? "text-amber-text" : "text-brown"
             }`}>
               {shiur.title}
             </h3>
-          </Link>
           <div className="flex items-center gap-1.5 text-brown/70 text-xs flex-wrap">
             <span>{formatDate(shiur.pubDate)}</span>
             <span>·</span>
@@ -144,13 +147,13 @@ export default function ShiurCard({
               />
             </div>
           )}
-        </div>
+        </Link>
 
         {/* ── Icon actions ── */}
         <div className="flex items-center gap-0.5 flex-shrink-0">
           {inProg && !isCurrentlyPlaying && onPlayFromBeginning && (
             <button
-              onClick={() => onPlayFromBeginning(shiur)}
+              onClick={() => { onPlayFromBeginning(shiur); openPage(); }}
               title="Start over"
               aria-label="Start over from the beginning"
               className="w-8 h-8 rounded-full flex items-center justify-center text-brown/45

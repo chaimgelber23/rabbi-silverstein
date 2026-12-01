@@ -1,6 +1,7 @@
 import { getSeriesShiurim, getGroupShiurim } from "@/lib/seriesData";
 import { getSeriesBySlugWithCustom, getGroupInfoWithCustom } from "@/lib/seriesConfigServer";
 import { SITE_URL } from "@/lib/site";
+import { shiurHref } from "@/lib/learnAlong";
 import type { Shiur } from "@/lib/types";
 
 // Per-series podcast RSS feed (RSS 2.0 + iTunes namespace), Apple/Spotify-grade.
@@ -94,7 +95,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
 
     const items = sorted
       .map((s) => {
-        const itemLink = `${SITE_URL}/shiurim/${slug}/${encodeURIComponent(s.id)}`;
+        const itemLink = `${SITE_URL}${shiurHref(slug, s)}`;
         const desc =
           (s.summary || s.description || "").trim() ||
           `Shiur from ${data.name} by ${OWNER_NAME}, ${fmtDate(s.pubDate)}.`;

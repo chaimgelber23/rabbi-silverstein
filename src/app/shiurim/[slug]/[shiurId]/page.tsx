@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import Link from "next/link";
 import type { Shiur } from "@/lib/types";
 import { getShiurById, getSeriesShiurim, getGroupShiurim } from "@/lib/seriesData";
@@ -6,6 +6,8 @@ import { getSeriesBySlugWithCustom, getGroupInfoWithCustom } from "@/lib/seriesC
 import ShiurActions from "@/components/shiurim/ShiurActions";
 import LearnAlong from "@/components/shiurim/LearnAlong";
 import { getLearnAlong } from "@/lib/learnAlongData";
+import { fetchAllShiurim } from "@/lib/shiurim";
+import { bitachonChaburaNumber, hasLearnAlong, learnAlongNumberFromPath, shiurHref } from "@/lib/learnAlong";
 import { SITE_URL } from "@/lib/site";
 
 export const revalidate = 3600;
@@ -27,11 +29,19 @@ function fmtDuration(d: string): string {
   return d;
 }
 
+/** The address is the readable "shiur-6" (learn-along shiurim) or the feed id. */
+async function findShiur(segment: string): Promise<Shiur | null> {
+  const n = learnAlongNumberFromPath(segment);
+  if (n === null) return getShiurById(segment);
+  const all = await fetchAllShiurim();
+  return all.find((s) => hasLearnAlong(s.title) && bitachonChaburaNumber(s.title) === n) ?? null;
+}
+
 async function loadContext(
   slug: string,
   id: string
 ): Promise<{ shiur: Shiur | null; seriesName: string | null; seriesShiurim: Shiur[] }> {
-  const shiur = await getShiurById(id);
+  const shiur = await findShiur(id);
   if (!shiur) return { shiur: null, seriesName: null, seriesShiurim: [] };
 
   const group = await getGroupInfoWithCustom(slug);
@@ -52,11 +62,11 @@ export async function generateMetadata({
 }) {
   const { slug, shiurId } = await params;
   const id = decodeURIComponent(shiurId);
-  const shiur = await getShiurById(id);
+  const shiur = await findShiur(id);
   if (!shiur) return {};
 
   const description = (shiur.description?.trim() || `${shiur.title} — a Torah shiur by Rabbi Odom Silverstein.`).slice(0, 300);
-  const canonical = `/shiurim/${slug}/${encodeURIComponent(id)}`;
+  const canonical = shiurHref(slug, shiur);
   return {
     title: shiur.title,
     description,
@@ -75,6 +85,8 @@ export default async function ShiurPage({
   const id = decodeURIComponent(shiurId);
   const { shiur, seriesName, seriesShiurim } = await loadContext(slug, id);
   if (!shiur) notFound();
+  // Old links with the feed id still work: they move to the readable address, so Share gives the readable one.
+  if (learnAlongNumberFromPath(id) === null && hasLearnAlong(shiur.title)) permanentRedirect(shiurHref(slug, shiur));
 
   const ordered = [...seriesShiurim].sort(
     (a, b) => new Date(a.pubDate).getTime() - new Date(b.pubDate).getTime()
@@ -96,7 +108,7 @@ export default async function ShiurPage({
     datePublished: shiur.pubDate,
     timeRequired: `PT${Math.max(1, Math.round(shiur.durationSeconds / 60))}M`,
     description: summary || `${shiur.title} by Rabbi Odom Silverstein.`,
-    url: `${SITE_URL}/shiurim/${slug}/${encodeURIComponent(shiur.id)}`,
+    url: `${SITE_URL}${shiurHref(slug, shiur)}`,
     associatedMedia: { "@type": "AudioObject", contentUrl: shiur.audioUrl },
     ...(seriesName ? { partOfSeries: { "@type": "PodcastSeries", name: seriesName } } : {}),
     author: { "@type": "Person", name: "Rabbi Odom Silverstein" },
@@ -114,7 +126,7 @@ export default async function ShiurPage({
         "@type": "ListItem",
         position: seriesName ? 3 : 2,
         name: shiur.title,
-        item: `${SITE_URL}/shiurim/${slug}/${encodeURIComponent(shiur.id)}`,
+        item: `${SITE_URL}${shiurHref(slug, shiur)}`,
       },
     ],
   };
@@ -166,7 +178,7 @@ export default async function ShiurPage({
             <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 gap-4">
               {prev ? (
                 <Link
-                  href={`/shiurim/${slug}/${encodeURIComponent(prev.id)}`}
+                  href={shiurHref(slug, prev)}
                   className="block bg-white border border-amber/15 rounded-xl p-4 hover:border-amber/30 hover:shadow-md transition-all"
                 >
                   <span className="text-brown/50 text-xs uppercase tracking-wider">Previous</span>
@@ -177,7 +189,7 @@ export default async function ShiurPage({
               )}
               {next ? (
                 <Link
-                  href={`/shiurim/${slug}/${encodeURIComponent(next.id)}`}
+                  href={shiurHref(slug, next)}
                   className="block bg-white border border-amber/15 rounded-xl p-4 hover:border-amber/30 hover:shadow-md transition-all sm:text-right"
                 >
                   <span className="text-brown/50 text-xs uppercase tracking-wider">Next</span>

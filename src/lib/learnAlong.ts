@@ -45,3 +45,17 @@ export function hasLearnAlong(title: string): boolean {
   const n = bitachonChaburaNumber(title);
   return n !== null && AVAILABLE.includes(n);
 }
+
+/** Address of a shiur page. Learn-along shiurim get a readable one to share ("/shiurim/bitachon-chabura/shiur-6");
+ *  the rest keep the feed id. */
+export function shiurHref(slug: string, shiur: { id: string; title: string }): string {
+  const n = bitachonChaburaNumber(shiur.title);
+  if (n !== null && AVAILABLE.includes(n)) return `/shiurim/${slug}/shiur-${n}`;
+  return `/shiurim/${slug}/${encodeURIComponent(shiur.id)}`;
+}
+
+/** "shiur-6" -> 6 (the readable address); a feed id -> null. */
+export function learnAlongNumberFromPath(segment: string): number | null {
+  const m = segment.match(/^shiur-(\d+)$/);
+  return m ? Number(m[1]) : null;
+}

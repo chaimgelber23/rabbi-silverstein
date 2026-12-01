@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { getAllSlugs, canonicalSeriesSlug } from "@/lib/seriesConfig";
 import { fetchAllShiurim } from "@/lib/shiurim";
 import { SITE_URL } from "@/lib/site";
+import { shiurHref } from "@/lib/learnAlong";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
@@ -35,7 +36,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   try {
     const all = await fetchAllShiurim();
     shiurPages = all.map((s) => ({
-      url: `${SITE_URL}/shiurim/${canonicalSeriesSlug(s)}/${encodeURIComponent(s.id)}`,
+      url: `${SITE_URL}${shiurHref(canonicalSeriesSlug(s), s)}`,
       lastModified: new Date(s.pubDate),
       changeFrequency: "monthly" as const,
       priority: 0.6,
