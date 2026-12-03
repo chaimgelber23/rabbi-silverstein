@@ -2,12 +2,13 @@
 
 // Learn along: the interactive shiur page (interactive-shiur skill) inside the site's shiur page.
 // Same layout and behaviour as the preview pages: map of the shiur, the step he is on with his words
-// (the paragraph he is saying lit), the sources with his words marked, pictures, word meanings and a
-// review at the end. It follows the site's own play bar, so there is one player.
+// (the sentence he is saying lit), the sources opening under the paragraph where he quotes them,
+// pictures, word meanings and a review at the end. It follows the site's own play bar, so there is one player.
+// Follow the Rav (2026-12-02, Chaim): real paragraph/sentence times, Lein Along highlight and scrolling.
 import "./learn-along.css";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Shiur } from "@/lib/types";
-import type { LearnAlongShiur, LearnAlongStep, LearnAlongVisual } from "@/lib/learnAlong";
+import type { LearnAlongShiur, LearnAlongSource, LearnAlongStep, LearnAlongVisual } from "@/lib/learnAlong";
 import { useAudioPlayer } from "./AudioPlayerProvider";
 import { getNextShiur, getShiurProgress } from "@/lib/progress";
 
@@ -22,8 +23,13 @@ function stepAt(steps: LearnAlongStep[], t: number): number {
   return i;
 }
 
-/** The paragraph he is saying: by its share of the step's words (same rule as the preview pages). */
+/** The paragraph he is saying: real start times when the step has them, else by its share of the step's words. */
 function paraAt(step: LearnAlongStep, end: number, t: number): number {
+  if (step.para_t) {
+    let k = 0;
+    for (let j = 0; j < step.para_t.length; j++) if (t >= step.para_t[j] - 0.05) k = j;
+    return k;
+  }
   const lens = step.rav.map((p) => p.length);
   const tot = lens.reduce((a, b) => a + b, 0);
   const f = (t - step.start) / Math.max(1, end - step.start);
@@ -35,10 +41,34 @@ function paraAt(step: LearnAlongStep, end: number, t: number): number {
   return lens.length - 1;
 }
 
+function sentAt(step: LearnAlongStep, pk: number, t: number): number {
+  const S = step.sent_t?.[pk] ?? [[0, 0]];
+  let k = 0;
+  for (let j = 0; j < S.length; j++) if (t >= S[j][1] - 0.05) k = j;
+  return k;
+}
+
+/** The source he is quoting now: the last one he reached, until he is two paragraphs past it. */
+function liveSource(step: LearnAlongStep, pk: number, t: number): number {
+  let live = -1;
+  step.sources.forEach((x, j) => { if (x.at != null && t >= x.at) live = j; });
+  if (live >= 0 && pk > (step.sources[live].para ?? pk) + 1) live = -1;
+  return live;
+}
+
+/** Lein Along (src/lib/reader-follow.ts): keep a comfortable band still, then move far enough to read ahead. */
+function followDestination(reading: number, top: number, bottom: number, line: number, scrollY: number): number | null {
+  const room = bottom - top;
+  if (room < 80 || !Number.isFinite(reading)) return null;
+  if (reading >= top + line * 0.25 && reading <= bottom - Math.min(line * 1.5, room * 0.24)) return null;
+  const destination = Math.max(0, scrollY + reading - (top + room * 0.35));
+  return Math.abs(destination - scrollY) > 8 ? destination : null;
+}
+
 type Gloss = LearnAlongShiur["glossary"];
 
-/** Underline the first use of each glossary word in a paragraph (longest words first). */
-function glossify(text: string, gloss: Gloss, onTerm: (i: number, el: HTMLElement) => void): ReactNode[] {
+/** Underline the first use of each glossary word in a piece of text (longest words first). */
+function glossify(text: string, gloss: Gloss, onTerm: (i: number, el: HTMLElement) => void, keyBase = ""): ReactNode[] {
   const taken: [number, number, number][] = [];
   gloss
     .map((g, i) => [g, i] as const)
@@ -57,7 +87,7 @@ function glossify(text: string, gloss: Gloss, onTerm: (i: number, el: HTMLElemen
   taken.forEach(([s, e, i]) => {
     if (s > at) out.push(text.slice(at, s));
     out.push(
-      <button key={s} type="button" className="term" onClick={(ev) => { ev.stopPropagation(); onTerm(i, ev.currentTarget); }}>
+      <button key={keyBase + s} type="button" className="term" onClick={(ev) => { ev.stopPropagation(); onTerm(i, ev.currentTarget); }}>
         {text.slice(s, e)}
       </button>
     );
@@ -104,6 +134,31 @@ function Visual({ v }: { v: LearnAlongVisual }) {
   );
 }
 
+function SourceCard({ x }: { x: LearnAlongSource }) {
+  return (
+    <div className="src">
+      <div className="src-head">
+        <span className="src-ref">{x.label}{x.why && <small>{x.why}</small>}</span>
+      </div>
+      <div className="he" lang="he">
+        {x.he[0]}{x.he[1] && <mark>{x.he[1]}</mark>}{x.he[2]}
+      </div>
+      {x.en
+        ? <><div className="en">{x.en}</div><div className="en-note">English: Sefaria</div></>
+        : <div className="en-note" style={{ marginTop: 8 }}>No English for this on Sefaria.</div>}
+    </div>
+  );
+}
+
+type FollowState = { on: boolean; lastManual: number; hold: number; anim: number };
+/** The reader took over (scrolled, or opened a source to read): stop any move and wait before following again. */
+function pauseFollowState(f: FollowState, hold = 0) {
+  if (f.anim) { cancelAnimationFrame(f.anim); f.anim = 0; }
+  f.on = false; f.lastManual = performance.now(); f.hold = hold;
+}
+
+const shortName = (s: string) => (s.length > 26 ? s.split(",")[0] : s);
+
 export default function LearnAlong({
   shiur,
   seriesSlug,
@@ -122,7 +177,12 @@ export default function LearnAlong({
   const cur = isCurrent ? stepAt(steps, t) : -1;
   const total = (isCurrent && playerState.duration) || shiur.durationSeconds || 0;
   const step = cur >= 0 ? steps[cur] : null;
-  const para = step ? paraAt(step, cur + 1 < steps.length ? steps[cur + 1].start : total, t) : -1;
+  const stepEnd = cur >= 0 && cur + 1 < steps.length ? steps[cur + 1].start : total;
+  const para = step ? paraAt(step, stepEnd, t) : -1;
+  const timed = !!step?.para_t;
+  const sent = step && timed ? sentAt(step, para, t) : -1;
+  const live = step && timed ? liveSource(step, para, t) : -1;
+  const playing = isCurrent && playerState.isPlaying;
 
   // Where they stopped last time (read after mount so server and browser render the same).
   const [resumeAt, setResumeAt] = useState(0);
@@ -136,8 +196,12 @@ export default function LearnAlong({
   const [sheet, setSheet] = useState(false);
   const [revealed, setRevealed] = useState<Set<number>>(new Set());
   const [pop, setPop] = useState<{ i: number; left: number; top: number } | null>(null);
+  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const [chip, setChip] = useState<{ text: string; down: boolean } | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
   const nowRef = useRef<HTMLDivElement | null>(null);
+  const follow = useRef({ on: true, lastManual: 0, hold: 0, anim: 0, key: "", anchor: null as HTMLElement | null, anchorTop: 0, anchorY: 0 });
+  const chipTarget = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!pop) return;
@@ -167,13 +231,194 @@ export default function LearnAlong({
       seek(at);
     }
   };
+  const hearAt = (at: number) => {
+    follow.current.on = true;
+    if (isCurrent) {
+      seek(at);
+      if (!playerState.isPlaying) togglePlayPause();
+    } else {
+      start();
+      seek(at);
+    }
+  };
   const toNow = () => {
     const el = nowRef.current;
     if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 90, behavior: "smooth" });
   };
 
+  // ---- follow: the page stays still while he reads; near the bottom one short move (Lein Along useReadingFollow) ----
+  const bars = () => {
+    const nav = document.querySelector("nav");
+    const player = document.querySelector<HTMLElement>("div.fixed.bottom-0");
+    const top = Math.max(0, nav ? nav.getBoundingClientRect().bottom : 0) + 12;
+    const bottom = (player ? player.getBoundingClientRect().top : window.innerHeight) - 16;
+    return { top, bottom };
+  };
+  const pauseFollow = (hold = 0) => pauseFollowState(follow.current, hold);
+
+  // Only the reader's own scrolling pauses follow; touching the play bar does not.
+  useEffect(() => {
+    if (!isCurrent) return;
+    const f = follow.current;
+    const pauseFollow = () => pauseFollowState(f);
+    const inBars = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.("div.fixed.bottom-0, .la-chip");
+    const onWheel = (e: Event) => { if (!inBars(e)) pauseFollow(); };
+    const onTouch = (e: Event) => { if (!inBars(e)) pauseFollow(); };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest("input,select,textarea,button,[contenteditable=true]")) return;
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) pauseFollow();
+    };
+    const onPointer = (e: PointerEvent) => { if (e.pointerType === "mouse" && e.clientX >= document.documentElement.clientWidth) pauseFollow(); };
+    // A flick keeps gliding after the finger lifts; follow never scrolls while paused, so every scroll is the reader's.
+    const onScroll = () => { if (!follow.current.on) follow.current.lastManual = performance.now(); };
+    window.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("touchmove", onTouch, { passive: true });
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", onWheel); window.removeEventListener("touchmove", onTouch);
+      window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("scroll", onScroll);
+      if (f.anim) { cancelAnimationFrame(f.anim); f.anim = 0; }
+    };
+  }, [isCurrent]);
+
+  // Something above the line changed size (a source folding or opening): cancel it out before the screen paints.
+  useLayoutEffect(() => {
+    const f = follow.current;
+    if (f.on && !f.anim && f.anchor && f.anchor.isConnected && f.anchor.offsetParent && Math.abs(window.scrollY - f.anchorY) < 1) {
+      const shift = f.anchor.getBoundingClientRect().top - f.anchorTop;
+      if (Math.abs(shift) > 2) window.scrollBy({ top: shift, behavior: "instant" });
+    }
+  });
+
+  useEffect(() => {
+    const f = follow.current;
+    const el = nowRef.current?.querySelector<HTMLElement>(".sn.now") ?? null;
+    // Follow picks up again at his next sentence once the reader has been still for 3 s.
+    const key = `${cur}:${para}:${sent}:${live}`;
+    if (key !== f.key) {
+      f.key = key;
+      if (!f.on && performance.now() - f.lastManual > 3000 + f.hold) f.on = true;
+    }
+    if (el && playing && timed && f.on && !f.anim && step) {
+      const S = step.sent_t?.[para] ?? [[0, 0]];
+      const t0 = S[sent]?.[1] ?? step.start;
+      const t1 = sent + 1 < S.length ? S[sent + 1][1] : (step.para_t?.[para + 1] ?? stepEnd);
+      const amount = Math.min(0.999, Math.max(0, (t - t0) / Math.max(0.5, t1 - t0)));
+      const rects = Array.from(el.getClientRects()).filter((r) => r.width > 1 && r.height > 1);
+      if (rects.length) {
+        const rect = rects[Math.floor(amount * rects.length)];
+        const line = Number.parseFloat(getComputedStyle(el.parentElement ?? el).lineHeight) || 28;
+        const { top, bottom } = bars();
+        const dest = followDestination(rect.top + rect.height / 2, top, bottom, line, window.scrollY);
+        if (dest !== null) {
+          const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          const end = Math.min(max, dest), from = window.scrollY;
+          if (Math.abs(end - from) >= 8) {
+            if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) window.scrollTo({ top: end, behavior: "instant" });
+            else {
+              const began = performance.now();
+              const move = (now: number) => {
+                const k = Math.min(1, (now - began) / 420);
+                window.scrollTo({ top: from + (end - from) * (1 - (1 - k) ** 3), behavior: "instant" });
+                f.anim = k < 1 ? requestAnimationFrame(move) : 0;
+                if (!f.anim && f.anchor) { f.anchorTop = f.anchor.getBoundingClientRect().top; f.anchorY = window.scrollY; }
+              };
+              f.anim = requestAnimationFrame(move);
+            }
+          }
+        }
+      }
+    }
+    f.anchor = el;
+    if (el) { f.anchorTop = el.getBoundingClientRect().top; f.anchorY = window.scrollY; }
+  });
+
+  // The button above the play bar: "Now: <source>" when the source he is quoting is off screen,
+  // else "Back to where he is" once the reader has scrolled away.
+  useEffect(() => {
+    const update = () => {
+      const f = follow.current;
+      if (!playing || !timed || f.on) { setChip(null); return; }
+      const { top, bottom } = bars();
+      const seen = (e: Element) => { const r = e.getBoundingClientRect(); return r.bottom > top && r.top < bottom - 20; };
+      const src = live >= 0 ? nowRef.current?.querySelector<HTMLElement>(`.fol[data-j="${live}"]`) : null;
+      const here = nowRef.current?.querySelector<HTMLElement>(".sn.now");
+      const target = src && !seen(src) ? src : here && !seen(here) ? here : null;
+      chipTarget.current = target;
+      if (!target || !step) { setChip(null); return; }
+      const text = target === src ? `Now: ${step.sources[live].label}` : "Back to where he is";
+      setChip({ text, down: target.getBoundingClientRect().top > window.innerHeight / 2 });
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, [playing, timed, live, sent, para, cur, step]);
+
+  const openSource = (j: number) => {
+    pauseFollow(12000);
+    setOpened((o) => new Set(o).add(`${cur}:${j}`));
+  };
+  const foldSource = (j: number) => setOpened((o) => { const n = new Set(o); n.delete(`${cur}:${j}`); return n; });
+  const goToCue = (j: number) => {
+    openSource(j);
+    requestAnimationFrame(() => nowRef.current?.querySelector(`.fol[data-j="${j}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  };
+
+  /** His words for one paragraph: sentences (the one he is saying lit) with the words where he quotes a source underlined. */
+  const ravParagraph = (s: LearnAlongStep, text: string, k: number): ReactNode => {
+    const offs = (s.sent_t?.[k] ?? [[0, 0]]).map((r) => r[0]);
+    return offs.map((off, n) => {
+      const end = n + 1 < offs.length ? offs[n + 1] : text.length;
+      const part = text.slice(off, end);
+      const marks: { at: number; len: number; j: number }[] = [];
+      s.sources.forEach((x, j) => {
+        if (!x.cue || x.para !== k) return;
+        const at = text.toLowerCase().indexOf(x.cue.toLowerCase());
+        if (at >= off && at + x.cue.length <= end && !marks.some((m) => at < m.at + m.len && at + x.cue!.length > m.at)) marks.push({ at: at - off, len: x.cue.length, j });
+      });
+      marks.sort((a, b) => a.at - b.at);
+      const out: ReactNode[] = [];
+      let at = 0;
+      marks.forEach((m) => {
+        if (m.at > at) out.push(...glossify(part.slice(at, m.at), data.glossary, openTerm, `${n}-${at}-`));
+        out.push(
+          <span key={`c${m.j}`} className={`cue${m.j === live ? " live" : ""}`} role="button" tabIndex={0}
+            onClick={(e) => { if ((e.target as HTMLElement).closest(".term")) return; goToCue(m.j); }}
+            onKeyDown={(e) => { if (e.key === "Enter") goToCue(m.j); }}>
+            {part.slice(m.at, m.at + m.len)}<span className="tag">{shortName(s.sources[m.j].label)}</span>
+          </span>
+        );
+        at = m.at + m.len;
+      });
+      if (at < part.length) out.push(...glossify(part.slice(at), data.glossary, openTerm, `${n}-${at}-`));
+      return <span key={n} className={`sn${k === para && n === sent ? " now" : ""}`}>{out}</span>;
+    });
+  };
+
+  const folCard = (x: LearnAlongSource, j: number) => {
+    const state = j === live ? "live" : x.at != null && t >= x.at ? "past" : "up";
+    const open = opened.has(`${cur}:${j}`);
+    return (
+      <div key={`f${j}`} data-j={j} className={`fol ${state}${open ? " open" : ""}${x.para === para || j === live ? " here" : ""}`}>
+        <button type="button" className="row" onClick={() => openSource(j)}>
+          <span>{x.label}</span>
+          <span className="st">{state === "up" ? "He gets to this at " : "Quoted at "}{fmt(x.at ?? 0)}, tap to see</span>
+        </button>
+        <div className="full">
+          <div className="pill">He is quoting this now</div>
+          <SourceCard x={x} />
+          {x.at != null && <button type="button" className="hear-it" onClick={() => hearAt(x.at!)}>▶ Hear him say it ({fmt(x.at)})</button>}
+          <button type="button" className="close" onClick={() => foldSource(j)}>Fold up</button>
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <section className="la mt-10" aria-label="Learn along">
+    <section className={`la mt-10${timed ? " la-follow" : ""}`} aria-label="Learn along">
       <div className="la-listen">
         <aside className="map">
           <div className="map-head"><span className="eyebrow">The shiur, step by step</span></div>
@@ -218,26 +463,17 @@ export default function LearnAlong({
               <p className="rav-label">The Rav</p>
               <div className="rav">
                 {step.rav.map((p, k) => (
-                  <p key={`${cur}-${k}-${k === para}`} className={k === para ? "cur" : undefined}>
-                    {glossify(p, data.glossary, openTerm)}
-                  </p>
+                  <div key={`${cur}-${k}`} className="rav-para">
+                    <p key={`${cur}-${k}-${k === para}`} className={k === para ? "cur" : undefined}>
+                      {timed ? ravParagraph(step, p, k) : glossify(p, data.glossary, openTerm)}
+                    </p>
+                    {timed && step.sources.map((x, j) => (x.para === k ? folCard(x, j) : null))}
+                  </div>
                 ))}
               </div>
               <div className="side" key={cur}>
                 {step.visual && <Visual v={step.visual} />}
-                {step.sources.map((x, k) => (
-                  <div className="src" key={k}>
-                    <div className="src-head">
-                      <span className="src-ref">{x.label}{x.why && <small>{x.why}</small>}</span>
-                    </div>
-                    <div className="he" lang="he">
-                      {x.he[0]}{x.he[1] && <mark>{x.he[1]}</mark>}{x.he[2]}
-                    </div>
-                    {x.en
-                      ? <><div className="en">{x.en}</div><div className="en-note">English: Sefaria</div></>
-                      : <div className="en-note" style={{ marginTop: 8 }}>No English for this on Sefaria.</div>}
-                  </div>
-                ))}
+                {step.sources.map((x, k) => (timed && x.para != null ? null : <SourceCard x={x} key={k} />))}
               </div>
               {cur === steps.length - 1 && data.quiz.length > 0 && (
                 <div className="review">
@@ -262,6 +498,17 @@ export default function LearnAlong({
           )}
         </div>
       </div>
+
+      {chip && (
+        <button type="button" className="la-chip" style={{ bottom: Math.max(16, window.innerHeight - bars().bottom + 4) }}
+          onClick={() => {
+            const el = chipTarget.current;
+            if (el?.classList.contains("fol")) { pauseFollow(12000); el.scrollIntoView({ block: "center", behavior: "smooth" }); }
+            else { follow.current.on = true; follow.current.key = ""; setChip(null); }
+          }}>
+          {chip.text} {chip.down ? "↓" : "↑"}
+        </button>
+      )}
 
       {sheet && (
         <div className="la-sheet" role="dialog" aria-label="All steps" onClick={(e) => { if (e.target === e.currentTarget) setSheet(false); }}>

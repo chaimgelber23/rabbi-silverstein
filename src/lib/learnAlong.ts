@@ -10,6 +10,10 @@ export interface LearnAlongSource {
   why?: string;
   /** Sefaria's English, when Sefaria has one. */
   en?: string;
+  /** Follow the Rav: his words where he quotes this source, its paragraph, and the second he says them. */
+  cue?: string;
+  para?: number;
+  at?: number;
 }
 
 /** A picture for a big moment, the same four kinds as the interactive pages. */
@@ -26,6 +30,10 @@ export interface LearnAlongStep {
   rav: string[];
   sources: LearnAlongSource[];
   visual?: LearnAlongVisual;
+  /** Real start of each paragraph (seconds), from the timed transcript. */
+  para_t?: number[];
+  /** Per paragraph: [character offset, start second] of each sentence. */
+  sent_t?: [number, number][][];
 }
 
 export interface LearnAlongShiur {

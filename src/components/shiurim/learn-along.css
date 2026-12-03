@@ -117,3 +117,32 @@
 .la-pop .x { position: absolute; right: 4px; top: 4px; width: 32px; height: 32px; display: grid; place-items: center; color: #c9d0de; font-size: 18px; }
 
 @keyframes la-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Follow the Rav (2026-12-02, Chaim): the sentence he is saying lit (Lein Along cream), every word readable;
+   the words where he quotes a source underlined with its name; the source opens under that paragraph. ---------- */
+.la.la-follow .rav p, .la.la-follow .rav p.cur { color: var(--navy); }
+.la .rav .sn { border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.la .rav p.cur .sn.now { background: #f1e5c8; }
+.la .cue { border-bottom: 2px solid var(--gold); cursor: pointer; }
+.la .cue .tag { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .02em; color: var(--gold-d); background: var(--gold-wash); border-radius: 999px; padding: 1px 7px; margin-left: 5px; vertical-align: 2px; white-space: nowrap; line-height: 1.5; max-width: min(240px, 70vw); overflow: hidden; text-overflow: ellipsis; }
+.la .fol { margin: 2px 0 14px 14px; }
+.la .fol .row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); text-align: left; color: var(--navy); font-weight: 800; font-size: 14px; }
+.la .fol .row .st { font-size: 11.5px; font-weight: 700; color: var(--ink-3); white-space: nowrap; }
+.la .fol .full { display: none; }
+.la .fol.live .row, .la .fol.open .row { display: none; }
+.la .fol.live .full, .la .fol.open .full { display: block; }
+.la .fol.live .full .src { outline: 2px solid var(--gold); outline-offset: 0; }
+.la .fol .pill { display: none; font-size: 10.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--gold-d); margin: 0 0 8px; }
+.la .fol.live .pill { display: flex; align-items: center; gap: 7px; }
+.la .fol.live .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); animation: la-pulse 1.6s ease-in-out infinite; }
+@keyframes la-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.la .fol.up:not(.open) { display: none; }
+.la .fol .close { display: none; font-size: 12px; font-weight: 800; color: var(--ink-3); margin: 6px 0 0; }
+.la .fol.open:not(.live) .close { display: inline-block; }
+.la .hear-it { display: inline-block; margin: 10px 12px 0 0; font-size: 12.5px; font-weight: 800; color: var(--gold-d); }
+.la .fol.live .hear-it { display: none; }
+@media (max-width: 620px) {
+  .la .rav .fol:not(.here):not(.open) { display: none; }
+  .la .fol { margin-left: 0; }
+}
+.la .la-chip { position: fixed; left: 50%; transform: translateX(-50%); z-index: 60; background: var(--navy, #1E1513); color: var(--gold, #C4A265); font-weight: 800; font-size: 13.5px; border-radius: 999px; padding: 9px 16px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); max-width: calc(100vw - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
