@@ -76,3 +76,6 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* iPhone: two quick taps on Skip zoomed the page (2026-12-07). Taps on controls never zoom. */
+button, a, [role="button"] { touch-action: manipulation; }

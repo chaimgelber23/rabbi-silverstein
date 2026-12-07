@@ -56,13 +56,23 @@ function liveSource(step: LearnAlongStep, pk: number, t: number): number {
   return live;
 }
 
-/** Lein Along (src/lib/reader-follow.ts): keep a comfortable band still, then move far enough to read ahead. */
-function followDestination(reading: number, top: number, bottom: number, line: number, scrollY: number): number | null {
-  const room = bottom - top;
-  if (room < 80 || !Number.isFinite(reading)) return null;
-  if (reading >= top + line * 0.25 && reading <= bottom - Math.min(line * 1.5, room * 0.24)) return null;
-  const destination = Math.max(0, scrollY + reading - (top + room * 0.35));
-  return Math.abs(destination - scrollY) > 8 ? destination : null;
+function readerBars() {
+  const nav = document.querySelector("nav");
+  const player = document.querySelector<HTMLElement>("div.fixed.bottom-0");
+  const top = Math.max(0, nav ? nav.getBoundingClientRect().bottom : 0) + 12;
+  const bottom = (player ? player.getBoundingClientRect().top : window.innerHeight) - 16;
+  return { top, bottom };
+}
+
+function sentenceBounds(el: HTMLElement | null) {
+  const rects = el ? Array.from(el.getClientRects()).filter((r) => r.width > 1 && r.height > 1) : [];
+  if (!el || !rects.length) return null;
+  const first = rects[0], last = rects[rects.length - 1];
+  return {
+    head: first.top + first.height / 2,
+    tail: last.bottom,
+    line: Number.parseFloat(getComputedStyle(el.parentElement ?? el).lineHeight) || first.height,
+  };
 }
 
 type Gloss = LearnAlongShiur["glossary"];
@@ -150,11 +160,61 @@ function SourceCard({ x }: { x: LearnAlongSource }) {
   );
 }
 
-type FollowState = { on: boolean; lastManual: number; hold: number; anim: number };
+type FollowAnchor = { el: HTMLElement; step: number; para: number; documentHead: number };
+type FollowState = {
+  on: boolean;
+  lastManual: number;
+  hold: number;
+  anim: number;
+  key: string;
+  anchor: FollowAnchor | null;
+  seekTarget: number | null;
+  clock: { t: number; at: number } | null;
+};
+
+function stopMove(f: FollowState) {
+  if (f.anim) cancelAnimationFrame(f.anim);
+  f.anim = 0;
+}
+
+function followSentence(f: FollowState, bounds: NonNullable<ReturnType<typeof sentenceBounds>>, place: boolean, previousHead: number | null) {
+  const { top, bottom } = readerBars();
+  const room = bottom - top;
+  if (room < 80) return;
+  const { head, tail, line } = bounds;
+  const fits = tail - head <= room - 2 * line;
+  const lowerBand = Math.min(top + room * .76, bottom - 2 * line);
+  const upperBand = top + line * .5;
+  const offscreen = head < top || head > bottom;
+  if (!place && !offscreen && (f.anim || (head >= upperBand && (fits ? tail : head) <= lowerBand))) return;
+  const readingLane = previousHead == null ? top + room * .35
+    : Math.max(top + room * .23, Math.min(top + room * .52, previousHead));
+  const target = Math.max(upperBand, Math.min(readingLane, fits ? bottom - line - (tail - head) : bottom));
+  const from = window.scrollY;
+  const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const to = Math.min(max, Math.max(0, from + head - target));
+  const instant = place || offscreen || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  stopMove(f);
+  if (Math.abs(to - from) < (instant ? 1 : 8)) return;
+  if (instant) {
+    window.scrollTo({ top: to, behavior: "instant" });
+    return;
+  }
+  const began = performance.now();
+  const move = (now: number) => {
+    const k = Math.min(1, (now - began) / 360);
+    window.scrollTo({ top: from + (to - from) * k * k * (3 - 2 * k), behavior: "instant" });
+    f.anim = k < 1 ? requestAnimationFrame(move) : 0;
+  };
+  f.anim = requestAnimationFrame(move);
+}
 /** The reader took over (scrolled, or opened a source to read): stop any move and wait before following again. */
 function pauseFollowState(f: FollowState, hold = 0) {
-  if (f.anim) { cancelAnimationFrame(f.anim); f.anim = 0; }
-  f.on = false; f.lastManual = performance.now(); f.hold = hold;
+  stopMove(f);
+  f.on = false;
+  f.lastManual = performance.now();
+  f.hold = hold;
+  f.anchor = null;
 }
 
 const shortName = (s: string) => (s.length > 26 ? s.split(",")[0] : s);
@@ -179,7 +239,7 @@ export default function LearnAlong({
   const step = cur >= 0 ? steps[cur] : null;
   const stepEnd = cur >= 0 && cur + 1 < steps.length ? steps[cur + 1].start : total;
   const para = step ? paraAt(step, stepEnd, t) : -1;
-  const timed = !!step?.para_t;
+  const timed = !!step?.para_t?.length;
   const sent = step && timed ? sentAt(step, para, t) : -1;
   const live = step && timed ? liveSource(step, para, t) : -1;
   const playing = isCurrent && playerState.isPlaying;
@@ -200,7 +260,9 @@ export default function LearnAlong({
   const [chip, setChip] = useState<{ text: string; down: boolean } | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
   const nowRef = useRef<HTMLDivElement | null>(null);
-  const follow = useRef({ on: true, lastManual: 0, hold: 0, anim: 0, key: "", anchor: null as HTMLElement | null, anchorTop: 0, anchorY: 0 });
+  const follow = useRef<FollowState>({
+    on: true, lastManual: 0, hold: 0, anim: 0, key: "", anchor: null, seekTarget: null, clock: null,
+  });
   const chipTarget = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -223,6 +285,7 @@ export default function LearnAlong({
 
   const jumpTo = (i: number) => {
     const at = steps[i].start + 0.1;
+    follow.current.seekTarget = at;
     if (isCurrent) {
       seek(at);
       if (!playerState.isPlaying) togglePlayPause();
@@ -232,7 +295,7 @@ export default function LearnAlong({
     }
   };
   const hearAt = (at: number) => {
-    follow.current.on = true;
+    follow.current.seekTarget = at;
     if (isCurrent) {
       seek(at);
       if (!playerState.isPlaying) togglePlayPause();
@@ -241,19 +304,12 @@ export default function LearnAlong({
       seek(at);
     }
   };
-  const toNow = () => {
+  const toUntimedStep = (i: number) => {
+    if (steps[i].para_t?.length) return;
     const el = nowRef.current;
     if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 90, behavior: "smooth" });
   };
 
-  // ---- follow: the page stays still while he reads; near the bottom one short move (Lein Along useReadingFollow) ----
-  const bars = () => {
-    const nav = document.querySelector("nav");
-    const player = document.querySelector<HTMLElement>("div.fixed.bottom-0");
-    const top = Math.max(0, nav ? nav.getBoundingClientRect().bottom : 0) + 12;
-    const bottom = (player ? player.getBoundingClientRect().top : window.innerHeight) - 16;
-    return { top, bottom };
-  };
   const pauseFollow = (hold = 0) => pauseFollowState(follow.current, hold);
 
   // Only the reader's own scrolling pauses follow; touching the play bar does not.
@@ -280,82 +336,89 @@ export default function LearnAlong({
       window.removeEventListener("wheel", onWheel); window.removeEventListener("touchmove", onTouch);
       window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("scroll", onScroll);
-      if (f.anim) { cancelAnimationFrame(f.anim); f.anim = 0; }
+      stopMove(f);
     };
   }, [isCurrent]);
 
-  // Something above the line changed size (a source folding or opening): cancel it out before the screen paints.
+  // Place replacement text and compensate for source cards before the browser paints.
   useLayoutEffect(() => {
     const f = follow.current;
-    if (f.on && !f.anim && f.anchor && f.anchor.isConnected && f.anchor.offsetParent && Math.abs(window.scrollY - f.anchorY) < 1) {
-      const shift = f.anchor.getBoundingClientRect().top - f.anchorTop;
-      if (Math.abs(shift) > 2) window.scrollBy({ top: shift, behavior: "instant" });
+    const now = performance.now();
+    const oldClock = f.clock;
+    // The site player exposes time updates. A jump beyond elapsed playback is an external seek.
+    const rate = playerState.playbackRate || 1;
+    const timeJump = oldClock && (t < oldClock.t - .1 || t - oldClock.t > Math.max(2, (now - oldClock.at) * rate / 1000 + 1));
+    const seeking = !!timeJump || (f.seekTarget != null && Math.abs(t - f.seekTarget) < .8);
+    if (oldClock?.t !== t) f.clock = { t, at: now };
+    if (!isCurrent || !timed) {
+      stopMove(f);
+      f.anchor = null;
+      f.key = "";
+      if (!isCurrent) { f.clock = null; f.on = true; }
+      else if (seeking) f.seekTarget = null;
+      return;
     }
-  });
 
-  useEffect(() => {
-    const f = follow.current;
-    const el = nowRef.current?.querySelector<HTMLElement>(".sn.now") ?? null;
-    // Follow picks up again at his next sentence once the reader has been still for 3 s.
-    const key = `${cur}:${para}:${sent}:${live}`;
-    if (key !== f.key) {
-      f.key = key;
-      if (!f.on && performance.now() - f.lastManual > 3000 + f.hold) f.on = true;
+    const key = `${cur}:${para}:${sent}`;
+    const returning = !f.on && key !== f.key && now - f.lastManual >= 3000 + f.hold;
+    f.key = key;
+    if (seeking || returning) { f.on = true; f.hold = 0; }
+    if (seeking) f.seekTarget = null;
+    if (!f.on || (!playing && !seeking) || document.hidden) {
+      stopMove(f);
+      return;
     }
-    if (el && playing && timed && f.on && !f.anim && step) {
-      const S = step.sent_t?.[para] ?? [[0, 0]];
-      const t0 = S[sent]?.[1] ?? step.start;
-      const t1 = sent + 1 < S.length ? S[sent + 1][1] : (step.para_t?.[para + 1] ?? stepEnd);
-      const amount = Math.min(0.999, Math.max(0, (t - t0) / Math.max(0.5, t1 - t0)));
-      const rects = Array.from(el.getClientRects()).filter((r) => r.width > 1 && r.height > 1);
-      if (rects.length) {
-        const rect = rects[Math.floor(amount * rects.length)];
-        const line = Number.parseFloat(getComputedStyle(el.parentElement ?? el).lineHeight) || 28;
-        const { top, bottom } = bars();
-        const dest = followDestination(rect.top + rect.height / 2, top, bottom, line, window.scrollY);
-        if (dest !== null) {
-          const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-          const end = Math.min(max, dest), from = window.scrollY;
-          if (Math.abs(end - from) >= 8) {
-            if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) window.scrollTo({ top: end, behavior: "instant" });
-            else {
-              const began = performance.now();
-              const move = (now: number) => {
-                const k = Math.min(1, (now - began) / 420);
-                window.scrollTo({ top: from + (end - from) * (1 - (1 - k) ** 3), behavior: "instant" });
-                f.anim = k < 1 ? requestAnimationFrame(move) : 0;
-                if (!f.anim && f.anchor) { f.anchorTop = f.anchor.getBoundingClientRect().top; f.anchorY = window.scrollY; }
-              };
-              f.anim = requestAnimationFrame(move);
-            }
-          }
-        }
+    const el = nowRef.current?.querySelector<HTMLElement>(".sn.now") ?? null;
+    if (!el) return;
+    const anchor = f.anchor;
+    const phone = window.matchMedia("(max-width: 620px)").matches;
+    const turn = !anchor || anchor.step !== cur || (phone && anchor.para !== para);
+    if (anchor?.el.isConnected && !turn && !seeking && !returning) {
+      const old = sentenceBounds(anchor.el);
+      const shift = old ? old.head + window.scrollY - anchor.documentHead : 0;
+      if (Math.abs(shift) > 2) {
+        stopMove(f);
+        window.scrollBy({ top: shift, behavior: "instant" });
       }
     }
-    f.anchor = el;
-    if (el) { f.anchorTop = el.getBoundingClientRect().top; f.anchorY = window.scrollY; }
+    const bounds = sentenceBounds(el);
+    if (bounds) {
+      const previousHead = anchor ? anchor.documentHead - window.scrollY : null;
+      const acrossSources = anchor && previousHead != null && anchor.para !== para
+        && Math.abs(bounds.head - previousHead) > 4 * bounds.line;
+      const replaceText = turn || acrossSources;
+      followSentence(f, bounds, replaceText || seeking || returning,
+        replaceText && !seeking && !returning ? previousHead : null);
+      const placed = sentenceBounds(el);
+      if (placed) f.anchor = { el, step: cur, para, documentHead: placed.head + window.scrollY };
+    }
   });
 
-  // The button above the play bar: "Now: <source>" when the source he is quoting is off screen,
-  // else "Back to where he is" once the reader has scrolled away.
+  // Offer a return to the sentence first, then a shortcut to the source if the sentence is visible.
   useEffect(() => {
     const update = () => {
-      const f = follow.current;
-      if (!playing || !timed || f.on) { setChip(null); return; }
-      const { top, bottom } = bars();
-      const seen = (e: Element) => { const r = e.getBoundingClientRect(); return r.bottom > top && r.top < bottom - 20; };
-      const src = live >= 0 ? nowRef.current?.querySelector<HTMLElement>(`.fol[data-j="${live}"]`) : null;
-      const here = nowRef.current?.querySelector<HTMLElement>(".sn.now");
-      const target = src && !seen(src) ? src : here && !seen(here) ? here : null;
-      chipTarget.current = target;
-      if (!target || !step) { setChip(null); return; }
-      const text = target === src ? `Now: ${step.sources[live].label}` : "Back to where he is";
-      setChip({ text, down: target.getBoundingClientRect().top > window.innerHeight / 2 });
+      let next: { text: string; down: boolean } | null = null;
+      chipTarget.current = null;
+      if (playing && timed && !follow.current.on && step) {
+        const { top, bottom } = readerBars();
+        const here = nowRef.current?.querySelector<HTMLElement>(".sn.now") ?? null;
+        const bounds = sentenceBounds(here);
+        const src = live >= 0 ? nowRef.current?.querySelector<HTMLElement>(`.fol[data-j="${live}"]`) : null;
+        const rect = src?.getBoundingClientRect();
+        if (bounds && (bounds.tail <= top || bounds.head >= bottom)) {
+          chipTarget.current = here;
+          next = { text: "Back to where he is", down: bounds.head >= bottom };
+        } else if (rect?.height && (rect.bottom <= top || rect.top >= bottom)) {
+          chipTarget.current = src ?? null;
+          next = { text: `Now: ${step.sources[live].label}`, down: rect.top >= bottom };
+        }
+      }
+      setChip((prev) => prev?.text === next?.text && prev?.down === next?.down ? prev : next);
     };
     update();
     window.addEventListener("scroll", update, { passive: true });
     return () => window.removeEventListener("scroll", update);
-  }, [playing, timed, live, sent, para, cur, step]);
+  }, [playing, timed, live, sent, para, cur, step, t]);
 
   const openSource = (j: number) => {
     pauseFollow(12000);
@@ -464,7 +527,7 @@ export default function LearnAlong({
               <div className="rav">
                 {step.rav.map((p, k) => (
                   <div key={`${cur}-${k}`} className="rav-para">
-                    <p key={`${cur}-${k}-${k === para}`} className={k === para ? "cur" : undefined}>
+                    <p key={timed ? k : `${k}-${k === para}`} className={k === para ? "cur" : undefined}>
                       {timed ? ravParagraph(step, p, k) : glossify(p, data.glossary, openTerm)}
                     </p>
                     {timed && step.sources.map((x, j) => (x.para === k ? folCard(x, j) : null))}
@@ -485,7 +548,7 @@ export default function LearnAlong({
                       {revealed.has(n) ? (
                         <div className="a">
                           {x.a}
-                          <button type="button" className="hear" onClick={() => { jumpTo(x.step); toNow(); }}>Hear it again</button>
+                          <button type="button" className="hear" onClick={() => { jumpTo(x.step); toUntimedStep(x.step); }}>Hear it again</button>
                         </div>
                       ) : (
                         <button type="button" className="reveal" onClick={() => setRevealed(new Set(revealed).add(n))}>Show the answer</button>
@@ -500,11 +563,16 @@ export default function LearnAlong({
       </div>
 
       {chip && (
-        <button type="button" className="la-chip" style={{ bottom: Math.max(16, window.innerHeight - bars().bottom + 4) }}
+        <button type="button" className="la-chip" style={{ bottom: Math.max(16, window.innerHeight - readerBars().bottom + 4) }}
           onClick={() => {
             const el = chipTarget.current;
             if (el?.classList.contains("fol")) { pauseFollow(12000); el.scrollIntoView({ block: "center", behavior: "smooth" }); }
-            else { follow.current.on = true; follow.current.key = ""; setChip(null); }
+            else {
+              follow.current.on = true;
+              follow.current.hold = 0;
+              follow.current.anchor = null;
+              setChip(null);
+            }
           }}>
           {chip.text} {chip.down ? "↓" : "↑"}
         </button>
@@ -520,7 +588,7 @@ export default function LearnAlong({
             <ol className="la-sheet-list">
               {steps.map((s, i) => (
                 <li key={i}>
-                  <button type="button" className={i === cur ? "on" : undefined} onClick={() => { setSheet(false); jumpTo(i); toNow(); }}>
+                  <button type="button" className={i === cur ? "on" : undefined} onClick={() => { setSheet(false); jumpTo(i); toUntimedStep(i); }}>
                     <span className="sn">{i + 1}</span>
                     <span className="st"><b>{s.label}</b><small>{s.kind}, {fmt(s.start)}</small></span>
                   </button>

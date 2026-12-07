@@ -146,3 +146,9 @@
   .la .fol { margin-left: 0; }
 }
 .la .la-chip { position: fixed; left: 50%; transform: translateX(-50%); z-index: 60; background: var(--navy, #1E1513); color: var(--gold, #C4A265); font-weight: 800; font-size: 13.5px; border-radius: 999px; padding: 9px 16px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); max-width: calc(100vw - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Timed paragraph turns are positioned before paint; leave the text still. */
+@media (max-width: 620px) { .la.la-follow .rav p.cur { animation: none; } }
+
+/* iPhone: two quick taps on Skip zoomed the page (Chaim, 2026-12-07). Taps on controls never zoom. */
+button, a, [role="button"] { touch-action: manipulation; }
