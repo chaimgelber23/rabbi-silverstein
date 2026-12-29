@@ -1,3 +1,4 @@
+import BrandMark from "@/components/BrandMark";
 import { ImageResponse } from "next/og";
 
 export const alt = "Rabbi Odom Silverstein | Torah Shiurim";
@@ -20,6 +21,7 @@ export default function OpengraphImage() {
           padding: "0 80px",
         }}
       >
+        <div style={{ display: "flex", color: "#C4A265", marginBottom: 20 }}><BrandMark /></div>
         <div style={{ fontSize: 72, fontWeight: 700, color: "#C4A265", letterSpacing: -1 }}>
           Rabbi Odom Silverstein
         </div>
