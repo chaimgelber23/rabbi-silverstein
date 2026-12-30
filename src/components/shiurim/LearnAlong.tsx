@@ -6,7 +6,7 @@
 // pictures, word meanings and a review at the end. It follows the site's own play bar, so there is one player.
 // Follow the Rav (2026-12-02, Chaim): real paragraph/sentence times, Lein Along highlight and scrolling.
 import "./learn-along.css";
-import { Newsreader } from "next/font/google";
+import { Jost, Newsreader } from "next/font/google";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Shiur } from "@/lib/types";
 import type { LearnAlongShiur, LearnAlongSource, LearnAlongStep, LearnAlongVisual } from "@/lib/learnAlong";
@@ -15,6 +15,7 @@ import { getNextShiur, getShiurProgress } from "@/lib/progress";
 
 // The reading font of every follow-along (Chaim, 2026-12-30: the same as the Steinhauer site).
 const newsreader = Newsreader({ variable: "--font-follow", subsets: ["latin"], axes: ["opsz"], style: ["normal", "italic"], display: "swap" });
+const jost = Jost({ variable: "--font-follow-small", subsets: ["latin"], display: "swap" });
 
 // Frank Ruhl Libre has no trop marks, so a browser draws them from another font and the word looks broken.
 const cleanHe = (s: string) => s.replace(/[\u0591-\u05AF]/g, "");
@@ -488,7 +489,7 @@ export default function LearnAlong({
   };
 
   return (
-    <section className={`la ${newsreader.variable} mt-10${timed ? " la-follow" : ""}`} aria-label="Learn along">
+    <section className={`la ${newsreader.variable} ${jost.variable} mt-10${timed ? " la-follow" : ""}`} aria-label="Learn along">
       <div className="la-listen">
         <aside className="map">
           <div className="map-head"><span className="eyebrow">The shiur, step by step</span></div>

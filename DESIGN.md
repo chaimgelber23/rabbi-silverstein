@@ -23,4 +23,5 @@ Baseline: brown bands (#1E1513), gold serif headings (Playfair) centered, cream 
 - Before: the Rav's words in Inter 16.5px, step heading and review heading in Playfair bold.
 - After: Newsreader regular, 19.2px (18.25px on a phone), line height 1.8; Hebrew inside it Frank Ruhl Libre. Word meanings: medium weight, dotted gold line close under the word.
 - Hebrew sources show without trop marks: Frank Ruhl Libre has none, so browsers mixed in another font. Vowels stay; the data is unchanged.
-- Unchanged: step list, labels, play bar, header, colors, layout.
+- Then (owner: "in the actual learn along parts"): the list of parts, start card, source translations, pictures, review and word meanings use Newsreader too; labels, times and buttons in the learn along use Jost.
+- Unchanged: play bar, header, colors, layout, every page outside the learn along.
