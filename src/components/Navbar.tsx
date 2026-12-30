@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import BrandMark from "@/components/BrandMark";
 import { useAuth } from "./AuthProvider";
 import AuthModal from "./AuthModal";
@@ -9,6 +10,7 @@ import { isAdmin } from "@/lib/admin";
 
 export default function Navbar() {
   const { user } = useAuth();
+  const onMyLearning = usePathname() === "/my-learning";
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -30,7 +32,7 @@ export default function Navbar() {
             <Link href="/" className="text-white/80 hover:text-amber transition-colors text-sm font-medium">
               Shiurim
             </Link>
-            <Link href="/my-learning" className="text-white/80 hover:text-amber transition-colors text-sm font-medium">
+            <Link href="/my-learning" aria-current={onMyLearning ? "page" : undefined} className={`${onMyLearning ? "text-amber" : "text-white/80"} hover:text-amber transition-colors text-sm font-medium`}>
               My Learning
             </Link>
             <Link href="/about" className="text-white/80 hover:text-amber transition-colors text-sm font-medium">
@@ -58,7 +60,7 @@ export default function Navbar() {
             )}
           </div>
 
-          <button onClick={() => setMobileOpen(!mobileOpen)} className="md:hidden text-white/80 hover:text-white">
+          <button onClick={() => setMobileOpen(!mobileOpen)} aria-label={mobileOpen ? "Close menu" : "Menu"} aria-expanded={mobileOpen} className="md:hidden text-white/80 hover:text-white">
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               {mobileOpen ? (
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -74,7 +76,7 @@ export default function Navbar() {
             <Link href="/" onClick={() => setMobileOpen(false)} className="block text-white/80 hover:text-amber transition-colors font-medium">
               Shiurim
             </Link>
-            <Link href="/my-learning" onClick={() => setMobileOpen(false)} className="block text-white/80 hover:text-amber transition-colors font-medium">
+            <Link href="/my-learning" onClick={() => setMobileOpen(false)} aria-current={onMyLearning ? "page" : undefined} className={`block ${onMyLearning ? "text-amber" : "text-white/80"} hover:text-amber transition-colors font-medium`}>
               My Learning
             </Link>
             <Link href="/about" onClick={() => setMobileOpen(false)} className="block text-white/80 hover:text-amber transition-colors font-medium">

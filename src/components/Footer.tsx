@@ -24,7 +24,7 @@ export default function Footer() {
             className="hover:text-amber transition-colors text-sm">JewishPodcasts</a>
           <a href="mailto:odsilverstein@gmail.com" className="hover:text-amber transition-colors text-sm">Contact</a>
         </div>
-        <p className="text-white/30 text-xs">
+        <p className="text-white/60 text-xs">
           &copy; {new Date().getFullYear()} Rabbi Odom Silverstein. All rights reserved.
         </p>
       </div>

@@ -49,3 +49,23 @@ export interface SeriesStats {
   latestDate: string;
   displayOrder?: number;
 }
+
+/** One shiur as My Learning needs it. `unit` is its perek (or shiur number). */
+export interface LearningShiur {
+  id: string;
+  title: string;
+  audioUrl: string;
+  duration: string;
+  durationSeconds: number;
+  pubDate: string;
+  unit: number | null;
+}
+
+/** One sefer in My Learning, with its shiurim in learning order. */
+export interface LearningSefer {
+  slug: string;
+  name: string;
+  groupLabel: string | null;
+  unitWord: "Perek" | "Shiur" | null;
+  shiurim: LearningShiur[];
+}

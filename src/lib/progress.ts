@@ -22,6 +22,7 @@ export interface SeriesProgress {
 
 const PROGRESS_KEY = "ros-shiurim-progress";
 const SERIES_PROGRESS_KEY = "ros-series-progress";
+export const PROGRESS_LOADED = "ros-progress-loaded";
 
 async function syncProgressToFirestore(progress: ShiurProgress): Promise<void> {
   if (typeof window === "undefined" || !auth || !db || !auth.currentUser) return;
@@ -80,6 +81,8 @@ export async function loadProgressFromFirestore(): Promise<void> {
       }
     });
     localStorage.setItem(SERIES_PROGRESS_KEY, JSON.stringify(mergedSeriesProgress));
+    // Pages that are already open (My Learning) show the merged learning right away.
+    window.dispatchEvent(new Event(PROGRESS_LOADED));
   } catch (error) {
     console.error("Failed to load progress from Firestore:", error);
   }
@@ -102,7 +105,9 @@ export function saveShiurProgress(progress: ShiurProgress): void {
   try {
     const data = localStorage.getItem(PROGRESS_KEY);
     const allProgress: Record<string, ShiurProgress> = data ? JSON.parse(data) : {};
-    const updatedProgress = { ...progress, lastListened: new Date().toISOString() };
+    // Playing a learned shiur again never takes its mark off.
+    const completed = progress.completed || !!allProgress[progress.shiurId]?.completed;
+    const updatedProgress = { ...progress, completed, lastListened: new Date().toISOString() };
     allProgress[progress.shiurId] = updatedProgress;
     localStorage.setItem(PROGRESS_KEY, JSON.stringify(allProgress));
     syncProgressToFirestore(updatedProgress);

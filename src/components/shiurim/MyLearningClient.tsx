@@ -1,629 +1,399 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
 import AuthModal from "@/components/AuthModal";
-import { getAllProgress, getProgressPercentage } from "@/lib/progress";
+import { getAllProgress, getNextShiur, PROGRESS_LOADED, type ShiurProgress } from "@/lib/progress";
+import { hasLearnAlong, shiurHref } from "@/lib/learnAlong";
 import { useAudioPlayer } from "@/components/shiurim/AudioPlayerProvider";
-import type { Shiur } from "@/lib/types";
+import type { LearningSefer, LearningShiur, Shiur } from "@/lib/types";
+
+type ProgressMap = Record<string, ShiurProgress>;
+type Played = { sefer: LearningSefer; shiur: LearningShiur; p: ShiurProgress };
+
+const RECENT_FIRST = 4;
 
 /* ------------------------------------------------------------------ */
-/*  Types                                                              */
+/*  Where am I holding                                                 */
 /* ------------------------------------------------------------------ */
 
-interface SeriesInfo {
-  slug: string;
-  name: string;
-  episodeCount: number;
-  group: string | null;
+const heard = (p?: ShiurProgress) => !!p && (p.completed || p.currentTime > 10);
+const at = (p: ShiurProgress) => new Date(p.lastListened).getTime();
+
+interface Holding {
+  sefer: LearningSefer;
+  done: number;
+  total: number;
+  lastAt: number;
+  /** The shiur to play now: the one in the middle, or the one after the last finished. */
+  next: LearningShiur | null;
+  units: { n: number; shiurim: LearningShiur[]; done: boolean }[];
 }
 
-interface GroupInfo {
-  id: string;
-  label: string;
-}
-
-interface SeriesWithProgress {
-  slug: string;
-  name: string;
-  episodeCount: number;
-  listenedCount: number;
-  completedCount: number;
-  lastListened: string;
-  lastShiurProgress: number;
-  group: string | null;
-}
-
-interface GroupedSeriesCard {
-  slug: string;
-  name: string;
-  episodeCount: number;
-  listenedCount: number;
-  completedCount: number;
-  lastListened: string;
-  lastShiurProgress: number;
-  isGroup: boolean;
-}
-
-interface RecentShiur {
-  shiurId: string;
-  title: string;
-  audioUrl: string;
-  seriesSlug: string;
-  seriesName: string;
-  progress: number;
-  lastListened: string;
-  completed: boolean;
-  duration: number;
-}
-
-interface LearningStats {
-  totalShiurim: number;
-  completedShiurim: number;
-  inProgressShiurim: number;
-  seriesStarted: number;
-  totalMinutes: number;
-  streak: number;
-}
-
-type TabId = "all" | "in-progress" | "completed" | "by-series";
-
-/* ------------------------------------------------------------------ */
-/*  Helpers                                                            */
-/* ------------------------------------------------------------------ */
-
-function computeStreak(entries: { lastListened: string }[]): number {
-  if (entries.length === 0) return 0;
-  const days = new Set<string>();
-  for (const e of entries) {
-    days.add(new Date(e.lastListened).toLocaleDateString("en-US"));
-  }
-  const sorted = Array.from(days)
-    .map((d) => new Date(d))
-    .sort((a, b) => b.getTime() - a.getTime());
-
-  let streak = 0;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-
-  if (sorted[0]?.getTime() !== today.getTime() && sorted[0]?.getTime() !== yesterday.getTime()) {
-    return 0;
-  }
-
-  for (let i = 0; i < sorted.length; i++) {
-    const expected = new Date(sorted[0]);
-    expected.setDate(expected.getDate() - i);
-    if (sorted[i].getTime() === expected.getTime()) {
-      streak++;
-    } else {
-      break;
-    }
-  }
-  return streak;
-}
-
-function computeData(
-  allSeries: SeriesInfo[],
-  groups: GroupInfo[],
-  shiurLookup: Record<string, { title: string; audioUrl: string }>
-) {
-  const all = getAllProgress();
-  const entries = Object.values(all).filter((p) => p.currentTime > 10);
-  const completed = entries.filter((p) => p.completed);
-  const inProgress = entries.filter((p) => !p.completed);
-  const totalSeconds = entries.reduce((acc, p) => acc + (p.currentTime || 0), 0);
-
-  const groupMap = new Map<string, GroupInfo>();
-  for (const g of groups) groupMap.set(g.id, g);
-
-  // Build series map
-  const seriesMap = new Map<string, { listened: Set<string>; completed: Set<string>; lastListened: string; lastShiurId: string }>();
-  for (const p of entries) {
-    if (!p.seriesSlug) continue;
-    const existing = seriesMap.get(p.seriesSlug);
-    if (!existing) {
-      seriesMap.set(p.seriesSlug, {
-        listened: new Set([p.shiurId]),
-        completed: p.completed ? new Set([p.shiurId]) : new Set(),
-        lastListened: p.lastListened,
-        lastShiurId: p.shiurId,
-      });
-    } else {
-      existing.listened.add(p.shiurId);
-      if (p.completed) existing.completed.add(p.shiurId);
-      if (new Date(p.lastListened) > new Date(existing.lastListened)) {
-        existing.lastListened = p.lastListened;
-        existing.lastShiurId = p.shiurId;
-      }
-    }
-  }
-
-  // Build per-series progress
-  const seriesProgress: SeriesWithProgress[] = [];
-  for (const series of allSeries) {
-    const data = seriesMap.get(series.slug);
-    if (!data) continue;
-    seriesProgress.push({
-      slug: series.slug,
-      name: series.name,
-      episodeCount: series.episodeCount,
-      listenedCount: data.listened.size,
-      completedCount: data.completed.size,
-      lastListened: data.lastListened,
-      lastShiurProgress: getProgressPercentage(data.lastShiurId),
-      group: series.group,
-    });
-  }
-
-  // Consolidate grouped series into group-level cards
-  const groupBuckets = new Map<string, SeriesWithProgress[]>();
-  const ungrouped: SeriesWithProgress[] = [];
-
-  for (const sp of seriesProgress) {
-    if (sp.group && groupMap.has(sp.group)) {
-      const bucket = groupBuckets.get(sp.group) || [];
-      bucket.push(sp);
-      groupBuckets.set(sp.group, bucket);
-    } else {
-      ungrouped.push(sp);
-    }
-  }
-
-  const cards: GroupedSeriesCard[] = [];
-
-  for (const [groupId, bucket] of groupBuckets) {
-    const gInfo = groupMap.get(groupId)!;
-    const totalEp = bucket.reduce((a, s) => a + s.episodeCount, 0);
-    const totalListened = bucket.reduce((a, s) => a + s.listenedCount, 0);
-    const totalCompleted = bucket.reduce((a, s) => a + s.completedCount, 0);
-    const latest = bucket.reduce((a, s) => (new Date(s.lastListened) > new Date(a) ? s.lastListened : a), bucket[0].lastListened);
-    const latestSeries = bucket.reduce((best, s) => (new Date(s.lastListened) > new Date(best.lastListened) ? s : best), bucket[0]);
-
-    cards.push({
-      slug: groupId,
-      name: gInfo.label,
-      episodeCount: totalEp,
-      listenedCount: totalListened,
-      completedCount: totalCompleted,
-      lastListened: latest,
-      lastShiurProgress: latestSeries.lastShiurProgress,
-      isGroup: true,
-    });
-  }
-
-  for (const sp of ungrouped) {
-    cards.push({
-      slug: sp.slug,
-      name: sp.name,
-      episodeCount: sp.episodeCount,
-      listenedCount: sp.listenedCount,
-      completedCount: sp.completedCount,
-      lastListened: sp.lastListened,
-      lastShiurProgress: sp.lastShiurProgress,
-      isGroup: false,
-    });
-  }
-
-  cards.sort((a, b) => new Date(b.lastListened).getTime() - new Date(a.lastListened).getTime());
-
-  // Build ALL individual shiurim items
-  const sortedEntries = [...entries].sort((a, b) => new Date(b.lastListened).getTime() - new Date(a.lastListened).getTime());
-  const allShiurItems: RecentShiur[] = sortedEntries.map((p) => {
-    const lookup = shiurLookup[p.shiurId];
-    // Use stored title/audioUrl (new entries) or fall back to lookup (old entries)
-    const title = (p as { title?: string }).title || lookup?.title || p.shiurId;
-    const audioUrl = (p as { audioUrl?: string }).audioUrl || lookup?.audioUrl || "";
-    const seriesInfo = allSeries.find((s) => s.slug === p.seriesSlug);
-    let seriesName = seriesInfo?.name || "";
-    if (seriesInfo?.group) {
-      const g = groupMap.get(seriesInfo.group);
-      if (g) seriesName = `${g.label} — ${seriesName}`;
-    }
-    return {
-      shiurId: p.shiurId,
-      title,
-      audioUrl,
-      seriesSlug: p.seriesSlug || "",
-      seriesName,
-      progress: p.duration > 0 ? Math.min(100, Math.round((p.currentTime / p.duration) * 100)) : 0,
-      lastListened: p.lastListened,
-      completed: p.completed,
-      duration: p.duration || 0,
-    };
+function holdingIn(sefer: LearningSefer, progress: ProgressMap): Holding | null {
+  const { shiurim } = sefer;
+  const isDone = (s: LearningShiur) => !!progress[s.id]?.completed;
+  let last = -1;
+  shiurim.forEach((s, i) => {
+    const p = progress[s.id];
+    if (heard(p) && (last < 0 || at(p) >= at(progress[shiurim[last].id]))) last = i;
   });
+  if (last < 0) return null;
 
-  const recentShiurim = allShiurItems.slice(0, 5);
-  const streak = computeStreak(entries);
+  const next = !isDone(shiurim[last])
+    ? shiurim[last]
+    : shiurim.slice(last + 1).find((s) => !isDone(s)) || shiurim.find((s) => !isDone(s)) || null;
 
-  const stats: LearningStats = {
-    totalShiurim: entries.length,
-    completedShiurim: completed.length,
-    inProgressShiurim: inProgress.length,
-    seriesStarted: seriesMap.size,
-    totalMinutes: Math.round(totalSeconds / 60),
-    streak,
+  const byUnit = new Map<number, LearningShiur[]>();
+  for (const s of shiurim) {
+    if (s.unit !== null) byUnit.set(s.unit, [...(byUnit.get(s.unit) || []), s]);
+  }
+  return {
+    sefer,
+    done: shiurim.filter(isDone).length,
+    total: shiurim.length,
+    lastAt: at(progress[shiurim[last].id]),
+    next,
+    units: [...byUnit]
+      .sort((a, b) => a[0] - b[0])
+      .map(([n, list]) => ({ n, shiurim: list, done: list.every(isDone) })),
   };
-
-  return { stats, cards, recentShiurim, allShiurItems };
 }
 
-function formatRelativeTime(isoDate: string): string {
-  const diff = Date.now() - new Date(isoDate).getTime();
-  const mins = Math.floor(diff / 60000);
-  const hours = Math.floor(mins / 60);
-  const days = Math.floor(hours / 24);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins} min${mins !== 1 ? "s" : ""} ago`;
-  if (hours < 24) return `${hours} hour${hours !== 1 ? "s" : ""} ago`;
-  if (days < 7) return `${days} day${days !== 1 ? "s" : ""} ago`;
-  return new Date(isoDate).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+function daysInARow(played: Played[]): number {
+  const days = new Set(played.map(({ p }) => new Date(p.lastListened).toDateString()));
+  const day = new Date();
+  if (!days.has(day.toDateString())) day.setDate(day.getDate() - 1);
+  let n = 0;
+  while (days.has(day.toDateString())) { n++; day.setDate(day.getDate() - 1); }
+  return n;
 }
 
-function formatMinutes(mins: number): string {
-  if (mins < 60) return `${mins} min`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+function clock(seconds: number): string {
+  const s = Math.floor(seconds);
+  const h = Math.floor(s / 3600);
+  const mm = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(mm).padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
+}
+
+function when(p: ShiurProgress): string {
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const days = Math.ceil((start.getTime() - at(p)) / 86400000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  return new Date(p.lastListened).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+const fullName = (s: LearningSefer) => (s.groupLabel ? `${s.groupLabel} ${s.name}` : s.name);
+
+function whereText(h: Holding): string {
+  if (!h.next) return "Finished";
+  if (h.sefer.unitWord && h.next.unit !== null) return `Holding at ${h.sefer.unitWord} ${h.next.unit}`;
+  return `${h.done} of ${h.total} learned`;
 }
 
 /* ------------------------------------------------------------------ */
-/*  Tabs                                                               */
+/*  Pieces                                                             */
 /* ------------------------------------------------------------------ */
 
-const TABS: { id: TabId; label: string }[] = [
-  { id: "all", label: "All Shiurim" },
-  { id: "in-progress", label: "In Progress" },
-  { id: "completed", label: "Completed" },
-  { id: "by-series", label: "By Series" },
-];
-
-/* ------------------------------------------------------------------ */
-/*  Shiur Card                                                         */
-/* ------------------------------------------------------------------ */
-
-function ShiurListCard({
-  rs,
-  onPlay,
-  isCurrentlyPlaying,
-}: {
-  rs: RecentShiur;
-  onPlay: (rs: RecentShiur) => void;
-  isCurrentlyPlaying: boolean;
-}) {
+function PlayIcon({ playing, className = "w-4 h-4" }: { playing: boolean; className?: string }) {
   return (
-    <div className="bg-white border border-amber/15 rounded-xl p-4 shadow-sm hover:shadow-md hover:border-amber/30 transition-all flex items-center gap-3">
-      <button
-        onClick={() => rs.audioUrl && onPlay(rs)}
-        disabled={!rs.audioUrl}
-        className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
-          rs.audioUrl
-            ? isCurrentlyPlaying
-              ? "bg-amber text-white"
-              : "bg-amber/10 hover:bg-amber hover:text-white text-amber"
-            : "bg-brown/5 text-brown/20 cursor-not-allowed"
-        }`}
-        aria-label={isCurrentlyPlaying ? "Pause" : "Play"}
-      >
-        {rs.completed && !isCurrentlyPlaying ? (
-          <svg className="w-4 h-4 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-          </svg>
-        ) : isCurrentlyPlaying ? (
-          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
-          </svg>
-        ) : (
-          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-            <path d="M8 5v14l11-7z" />
-          </svg>
-        )}
+    <svg className={`${className} ${playing ? "" : "translate-x-px"}`} fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={playing ? "M6 19h4V5H6v14zm8-14v14h4V5h-4z" : "M8 5v14l11-7z"} />
+    </svg>
+  );
+}
+
+/** The one gold button on each sefer: plays the shiur you are up to. */
+function ContinueLine({ h, progress, playing, onPlay }: {
+  h: Holding; progress: ProgressMap; playing: boolean; onPlay: (sefer: LearningSefer, s: LearningShiur) => void;
+}) {
+  if (!h.next) return null;
+  const p = progress[h.next.id];
+  const label = playing ? "Playing now" : heard(p) && !p.completed ? `Continue from ${clock(p.currentTime)}` : "Next shiur";
+  return (
+    <button onClick={() => onPlay(h.sefer, h.next!)}
+      className="w-full flex items-center gap-4 rounded-xl bg-tan hover:bg-amber/20 px-4 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-text">
+      <span className="shrink-0 w-11 h-11 rounded-full bg-amber text-brown flex items-center justify-center">
+        <PlayIcon playing={playing} className="w-5 h-5" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[#755820] text-sm font-semibold">{label}</span>
+        <span className="block text-brown font-semibold leading-snug" dir="auto">{h.next.title}</span>
+      </span>
+    </button>
+  );
+}
+
+function squareClass(done: boolean, here: boolean): string {
+  if (here) return "border-2 border-brown bg-white text-brown font-bold";
+  if (done) return "border border-amber bg-amber text-brown font-semibold";
+  return "border border-brown/20 bg-white text-brown/70";
+}
+
+function ShiurRow({ sefer, shiur, p, playing, note, onPlay }: {
+  sefer: LearningSefer; shiur: LearningShiur; p?: ShiurProgress; playing: boolean; note?: string;
+  onPlay: (sefer: LearningSefer, s: LearningShiur) => void;
+}) {
+  const state = p?.completed ? "✓ Learned" : heard(p) ? `At ${clock(p!.currentTime)}` : "";
+  return (
+    <li className="flex items-center gap-3 py-1.5">
+      <button onClick={() => onPlay(sefer, shiur)} aria-label={`${playing ? "Pause" : "Play"} ${shiur.title}`}
+        className={`shrink-0 w-11 h-11 rounded-full flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-text ${playing ? "bg-amber text-brown" : "bg-tan text-amber-text hover:bg-amber hover:text-brown"}`}>
+        <PlayIcon playing={playing} />
       </button>
-      <div className="flex-1 min-w-0">
-        <p className="text-brown font-semibold text-sm truncate">{rs.title}</p>
-        <p className="text-brown/40 text-xs truncate">{rs.seriesName}</p>
-      </div>
-      <div className="shrink-0 text-right">
-        <p className="text-amber text-xs font-semibold">{rs.completed ? "Done" : `${rs.progress}%`}</p>
-        <p className="text-brown/30 text-[10px]">{formatRelativeTime(rs.lastListened)}</p>
-      </div>
-    </div>
+      <Link href={shiurHref(sefer.slug, shiur)} className="flex-1 min-w-0 min-h-12 py-1 flex flex-col justify-center hover:text-amber-text transition-colors">
+        <span className="block text-[15px] font-semibold leading-snug" dir="auto">{shiur.title}</span>
+        {note && <span className="block text-sm text-brown/65">{note}</span>}
+      </Link>
+      {state && <span className={`shrink-0 text-sm ${p?.completed ? "text-amber-text font-semibold" : "text-brown/65"}`}>{state}</span>}
+    </li>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/*  Component                                                          */
+/*  Page                                                               */
 /* ------------------------------------------------------------------ */
 
-export default function MyLearningClient({
-  allSeries,
-  groups,
-  shiurLookup,
-}: {
-  allSeries: SeriesInfo[];
-  groups: GroupInfo[];
-  shiurLookup: Record<string, { title: string; audioUrl: string }>;
-}) {
+export default function MyLearningClient({ sefarim }: { sefarim: LearningSefer[] }) {
   const { user, loading: authLoading } = useAuth();
   const { playShiur, playerState } = useAudioPlayer();
+  const router = useRouter();
+  const openSlug = useSearchParams().get("sefer");
+
+  const [progress, setProgress] = useState<ProgressMap | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [stats, setStats] = useState<LearningStats>({ totalShiurim: 0, completedShiurim: 0, inProgressShiurim: 0, seriesStarted: 0, totalMinutes: 0, streak: 0 });
-  const [cards, setCards] = useState<GroupedSeriesCard[]>([]);
-  const [recentShiurim, setRecentShiurim] = useState<RecentShiur[]>([]);
-  const [allShiurItems, setAllShiurItems] = useState<RecentShiur[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<TabId>("all");
-  const tabSectionRef = useRef<HTMLDivElement>(null);
+  const [showAllRecent, setShowAllRecent] = useState(false);
+  const [pickedUnit, setPickedUnit] = useState<number | null>(null);
+  const cameFromList = useRef(false);
+  const listScroll = useRef(0);
+  const unitPanel = useRef<HTMLDivElement>(null);
 
+  const playingId = playerState.isPlaying ? playerState.currentShiur?.id : undefined;
+
+  // Progress lives in localStorage; read it after sign-in has merged the saved
+  // copy, and again whenever a shiur starts, stops or changes.
   useEffect(() => {
-    const data = computeData(allSeries, groups, shiurLookup);
-    setStats(data.stats);
-    setCards(data.cards);
-    setRecentShiurim(data.recentShiurim);
-    setAllShiurItems(data.allShiurItems);
-    setLoading(false);
-    // shiurLookup is a static server-passed lookup; effect re-runs only on dynamic inputs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allSeries, groups, user]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!authLoading) setProgress(getAllProgress());
+  }, [authLoading, user, playingId]);
 
-  const handleStatClick = useCallback((tab: TabId) => {
-    setActiveTab(tab);
-    setTimeout(() => {
-      tabSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 50);
+  // Signing in on this page: the saved learning arrives a moment later.
+  useEffect(() => {
+    const reload = () => setProgress(getAllProgress());
+    window.addEventListener(PROGRESS_LOADED, reload);
+    return () => window.removeEventListener(PROGRESS_LOADED, reload);
   }, []);
 
-  const handlePlay = useCallback((rs: RecentShiur) => {
-    if (!rs.audioUrl) return;
-    const shiur: Shiur = {
-      id: rs.shiurId,
-      title: rs.title,
-      audioUrl: rs.audioUrl,
-      duration: rs.duration ? new Date(rs.duration * 1000).toISOString().substring(11, 19) : "0:00",
-      durationSeconds: rs.duration,
-      pubDate: rs.lastListened,
-      description: "",
-      link: "",
-      categoryId: "",
-    };
-    playShiur(shiur, false, rs.seriesSlug || undefined, null);
-  }, [playShiur]);
+  // Opening a sefer starts at its top; going back returns to the same spot.
+  useEffect(() => {
+    window.scrollTo({ top: openSlug ? 0 : listScroll.current, behavior: "instant" });
+  }, [openSlug]);
 
-  const filteredShiurItems = useMemo(() => {
-    if (activeTab === "all") return allShiurItems;
-    if (activeTab === "in-progress") return allShiurItems.filter((s) => !s.completed);
-    if (activeTab === "completed") return allShiurItems.filter((s) => s.completed);
-    return [];
-  }, [allShiurItems, activeTab]);
+  const onPlay = useCallback((sefer: LearningSefer, s: LearningShiur) => {
+    const asShiur = (x: LearningShiur): Shiur => ({
+      id: x.id, title: x.title, audioUrl: x.audioUrl, duration: x.duration, durationSeconds: x.durationSeconds,
+      pubDate: x.pubDate, description: "", link: "", categoryId: sefer.slug,
+    });
+    const list = sefer.shiurim.map(asShiur);
+    const isPlaying = playingId === s.id;
+    playShiur(asShiur(s), false, sefer.slug, getNextShiur(list, s.id), list);
+    // A learn-along shiur plays on its own page, so the sources come up as he reads them.
+    if (!isPlaying && hasLearnAlong(s.title)) router.push(shiurHref(sefer.slug, s));
+  }, [playShiur, playingId, router]);
 
-  const filteredCards = useMemo(() => {
-    return cards;
-  }, [cards]);
+  const holdings = useMemo(
+    () => (progress ? sefarim.map((s) => holdingIn(s, progress)).filter((h): h is Holding => !!h).sort((a, b) => b.lastAt - a.lastAt) : []),
+    [sefarim, progress]
+  );
+  const played = useMemo<Played[]>(
+    () => (progress
+      ? sefarim.flatMap((sefer) => sefer.shiurim.filter((s) => heard(progress[s.id])).map((shiur) => ({ sefer, shiur, p: progress[shiur.id] })))
+        .sort((a, b) => at(b.p) - at(a.p))
+      : []),
+    [sefarim, progress]
+  );
 
-  if (authLoading) {
-    return (
-      <main className="min-h-screen bg-cream flex items-center justify-center">
-        <div className="text-center">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-amber border-t-transparent" />
-          <p className="text-brown/60 mt-4">Loading...</p>
-        </div>
-      </main>
-    );
-  }
+  if (authLoading || !progress) return <main className="min-h-screen bg-cream" aria-busy="true" />;
 
-  if (!user) {
-    return (
-      <main className="min-h-screen bg-cream py-20">
-        <div className="max-w-4xl mx-auto px-6">
-          <div className="text-center mb-12">
-            <h1 className="text-4xl font-bold text-brown mb-4">My Learning</h1>
-            <p className="text-brown/60 text-lg mb-8">Sign in to keep your place and track your shiurim across all devices</p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-6 mb-12">
-            {[
-              { icon: "M5 13l4 4L19 7", title: "Keep Your Place", desc: "Pick up exactly where you left off in every shiur" },
-              { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", title: "Track Progress", desc: "See how many shiurim you've completed in each series" },
-              { icon: "M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z", title: "Sync Across Devices", desc: "Start on your phone, continue on your computer" },
-            ].map(({ icon, title, desc }) => (
-              <div key={title} className="bg-white rounded-xl p-6 shadow-sm border border-amber/15">
-                <div className="w-12 h-12 bg-amber/10 rounded-full flex items-center justify-center mb-4">
-                  <svg className="w-6 h-6 text-amber" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={icon} />
-                  </svg>
-                </div>
-                <h3 className="text-brown font-bold text-lg mb-2">{title}</h3>
-                <p className="text-brown/60 text-sm">{desc}</p>
-              </div>
-            ))}
-          </div>
-          <div className="text-center">
-            <button onClick={() => setShowAuthModal(true)}
-              className="inline-flex items-center gap-3 bg-amber text-white px-8 py-3 rounded-xl font-semibold hover:bg-amber-light transition-colors shadow-lg">
-              Sign In
-            </button>
-            <p className="text-brown/40 text-sm mt-4">Your progress is saved locally and synced when you sign in</p>
-          </div>
-        </div>
-        <AuthModal isOpen={showAuthModal} onClose={() => setShowAuthModal(false)} />
-      </main>
-    );
-  }
+  const open = holdings.find((h) => h.sefer.slug === openSlug) || null;
+  const learned = played.filter(({ p }) => p.completed).length;
+  const minutes = Math.round(played.reduce((n, { p }) => n + (p.currentTime || 0), 0) / 60);
+  const totals = [
+    { n: learned, label: learned === 1 ? "shiur learned" : "shiurim learned" },
+    minutes < 60 ? { n: minutes, label: minutes === 1 ? "minute" : "minutes" } : { n: Math.round(minutes / 60), label: Math.round(minutes / 60) === 1 ? "hour" : "hours" },
+    { n: daysInARow(played), label: "days in a row" },
+  ];
 
-  const hasProgress = allShiurItems.length > 0;
+  const pickUnit = (n: number) => {
+    setPickedUnit(n);
+    // On a phone the shiurim can be below the screen; bring them up.
+    requestAnimationFrame(() => unitPanel.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+  };
+  const openSefer = (slug: string) => {
+    listScroll.current = window.scrollY;
+    cameFromList.current = true;
+    setPickedUnit(null);
+    router.push(`/my-learning?sefer=${encodeURIComponent(slug)}`, { scroll: false });
+  };
+  const backToList = () => {
+    if (cameFromList.current) { cameFromList.current = false; router.back(); }
+    else router.push("/my-learning", { scroll: false });
+  };
+
+  const shownUnit = open ? pickedUnit ?? open.next?.unit ?? open.units[0]?.n ?? null : null;
+  const unit = open?.units.find((u) => u.n === shownUnit) || null;
+  const loose = open ? open.sefer.shiurim.filter((s) => s.unit === null) : [];
 
   return (
     <main className="min-h-screen bg-cream">
-      {/* Hero */}
-      <section className="bg-gradient-to-br from-brown to-brown-light text-white py-16 px-6">
-        <div className="max-w-6xl mx-auto">
-          <h1 className="text-4xl md:text-5xl font-bold mb-4">
-            Welcome back{user.displayName ? `, ${user.displayName.split(" ")[0]}` : ""}
+      <section className="bg-brown px-6 pt-8 pb-10 sm:pt-12 sm:pb-14 text-center">
+        <div className="max-w-3xl mx-auto">
+          {open && (
+            <button onClick={backToList} className="mb-3 min-h-11 px-3 text-sm font-semibold text-white/80 hover:text-amber transition-colors">
+              ‹ My Learning
+            </button>
+          )}
+          <h1 className="serif-heading lining-nums text-amber text-4xl md:text-5xl font-bold text-balance">
+            {open ? fullName(open.sefer) : "My Learning"}
           </h1>
-          <p className="text-white/80 text-lg">Continue your Torah learning journey</p>
+          {open ? (
+            <p className="text-white/80 text-lg mt-3">
+              {whereText(open)}{open.units.length > 0 && open.next && <span className="block text-base text-white/65">{open.done} of {open.total} learned</span>}
+            </p>
+          ) : played.length > 0 ? (
+            <dl className="grid grid-cols-3 max-w-md mx-auto mt-6">
+              {totals.map((t) => (
+                <div key={t.label} className="flex flex-col-reverse">
+                  <dt className="text-white/70 text-sm">{t.label}</dt>
+                  <dd className="text-white text-2xl font-bold">{t.n}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="text-white/80 text-lg mt-3 text-balance">See where you are holding in every sefer</p>
+          )}
         </div>
       </section>
 
-      <section className="py-12 px-6">
-        <div className="max-w-6xl mx-auto">
-          {loading ? (
-            <div className="text-center py-20">
-              <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-amber border-t-transparent" />
+      <section className="px-4 sm:px-6 py-8 sm:py-12">
+        <div className="max-w-3xl mx-auto">
+          {!user && (
+            <div className="mb-8 text-center text-brown/80">
+              <p>Sign in to keep your place on every device.</p>
+              <button onClick={() => setShowAuthModal(true)} className="mt-3 min-h-11 px-8 rounded-xl bg-brown text-amber font-semibold hover:bg-brown-light transition-colors">Sign In</button>
             </div>
-          ) : !hasProgress ? (
-            <div className="text-center py-20">
-              <h2 className="text-2xl font-bold text-brown mb-2">Start Your Learning Journey</h2>
-              <p className="text-brown/60 mb-6">You haven&apos;t started any shiurim yet.</p>
-              <Link href="/" className="inline-block bg-amber text-white px-8 py-3 rounded-xl font-semibold hover:bg-amber-light transition-colors">Browse Shiurim</Link>
+          )}
+
+          {!open && holdings.length === 0 && (
+            <div className="text-center py-10">
+              <p className="text-brown text-lg mb-6 text-balance">Play any shiur and your place will show here.</p>
+              <Link href="/" className="inline-flex items-center min-h-11 px-8 rounded-xl bg-amber text-brown font-semibold hover:bg-amber-light transition-colors">Browse Shiurim</Link>
             </div>
-          ) : (
+          )}
+
+          {/* ── The list: one box for each sefer ── */}
+          {!open && holdings.length > 0 && (
             <>
-              {/* Stats Overview — clickable tiles scroll to matching tab */}
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-10">
-                {([
-                  { label: "Shiurim Started", value: stats.totalShiurim, tab: "all" as TabId },
-                  { label: "Completed", value: stats.completedShiurim, tab: "completed" as TabId },
-                  { label: "In Progress", value: stats.inProgressShiurim, tab: "in-progress" as TabId },
-                ] as { label: string; value: number; tab: TabId }[]).map((item) => (
-                  <button
-                    key={item.label}
-                    onClick={() => handleStatClick(item.tab)}
-                    className={`bg-white border rounded-xl p-4 text-center shadow-sm transition-all hover:shadow-md cursor-pointer ${activeTab === item.tab ? "border-amber bg-amber/5 ring-1 ring-amber/30" : "border-amber/15 hover:border-amber/30"}`}
-                  >
-                    <p className="text-brown text-2xl font-bold">{item.value}</p>
-                    <p className={`text-xs mt-1 font-medium ${activeTab === item.tab ? "text-amber" : "text-brown/50"}`}>{item.label}</p>
-                  </button>
-                ))}
-                {[
-                  { label: "Series", value: stats.seriesStarted },
-                  { label: "Time Listened", value: formatMinutes(stats.totalMinutes) },
-                ].map((item) => (
-                  <div key={item.label} className="bg-white border border-amber/15 rounded-xl p-4 text-center shadow-sm">
-                    <p className="text-brown text-2xl font-bold">{item.value}</p>
-                    <p className="text-brown/50 text-xs mt-1">{item.label}</p>
-                  </div>
+              <div className="space-y-5">
+                {holdings.map((h) => (
+                  <article key={h.sefer.slug} className="bg-white border border-amber/30 rounded-2xl p-5 sm:p-6">
+                    <button onClick={() => openSefer(h.sefer.slug)} className="group w-full flex items-center justify-between gap-4 text-left mb-4">
+                      <span className="min-w-0">
+                        <span className="block serif-heading lining-nums text-2xl font-bold text-brown leading-tight group-hover:text-amber-text transition-colors">{fullName(h.sefer)}</span>
+                        <span className="block text-brown/70 mt-1">
+                          {whereText(h)}{h.units.length > 0 && h.next && <span className="text-brown/60 ml-3">{h.done} of {h.total} learned</span>}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-2xl text-amber-text" aria-hidden="true">›</span>
+                    </button>
+
+                    <ContinueLine h={h} progress={progress} playing={!!h.next && playingId === h.next.id} onPlay={onPlay} />
+
+                    <button onClick={() => openSefer(h.sefer.slug)} className={`block w-full ${h.units.length > 0 ? "mt-4" : "mt-1 -mb-3 py-4"}`} aria-label={`Open ${fullName(h.sefer)}: ${h.done} of ${h.total} learned`}>
+                      {h.units.length > 0 ? (
+                        <span className="grid grid-cols-[repeat(auto-fill,minmax(1.65rem,1fr))] gap-1" aria-hidden="true">
+                          {h.units.map((u) => (
+                            <span key={u.n} className={`h-7 rounded flex items-center justify-center text-xs ${squareClass(u.done, u.n === h.next?.unit)}`}>
+                              {u.done ? "✓" : u.n}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="block h-2 rounded-full bg-tan overflow-hidden" aria-hidden="true">
+                          <span className="block h-full rounded-full bg-amber" style={{ width: `${(h.done / h.total) * 100}%` }} />
+                        </span>
+                      )}
+                    </button>
+                  </article>
                 ))}
               </div>
 
-              {/* Recently Played */}
-              {recentShiurim.length > 0 && (
-                <div className="mb-10">
-                  <h2 className="text-brown font-bold text-xl mb-4">Recently Played</h2>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {recentShiurim.map((rs) => (
-                      <ShiurListCard
-                        key={rs.shiurId}
-                        rs={rs}
-                        onPlay={handlePlay}
-                        isCurrentlyPlaying={playerState.currentShiur?.id === rs.shiurId && playerState.isPlaying}
-                      />
+              <h2 className="serif-heading lining-nums text-2xl font-bold text-brown text-center mt-12 mb-3">Recently played</h2>
+              <ul className="divide-y divide-brown/10 border-y border-brown/10">
+                {(showAllRecent ? played : played.slice(0, RECENT_FIRST)).map(({ sefer, shiur, p }) => (
+                  <ShiurRow key={shiur.id} sefer={sefer} shiur={shiur} p={p} playing={playingId === shiur.id} note={when(p)} onPlay={onPlay} />
+                ))}
+              </ul>
+              <div className="flex flex-col sm:flex-row justify-center gap-3 mt-6">
+                {played.length > RECENT_FIRST && (
+                  <button onClick={() => setShowAllRecent((v) => !v)} className="min-h-11 sm:w-56 rounded-xl border border-amber text-brown font-semibold hover:bg-tan transition-colors">
+                    {showAllRecent ? "Show less" : `Show all ${played.length}`}
+                  </button>
+                )}
+                <Link href="/" className="min-h-11 sm:w-56 rounded-xl border border-amber text-brown font-semibold hover:bg-tan transition-colors flex items-center justify-center">Browse Shiurim</Link>
+              </div>
+            </>
+          )}
+
+          {/* ── One sefer: Continue, its perakim, the shiurim in the chosen perek ── */}
+          {open && (
+            <>
+              <ContinueLine h={open} progress={progress} playing={!!open.next && playingId === open.next.id} onPlay={onPlay} />
+              {open.units.length > 0 && (
+                <>
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-2 mt-8">
+                    {open.units.map((u) => (
+                      <button key={u.n} onClick={() => pickUnit(u.n)} aria-pressed={u.n === shownUnit}
+                        aria-label={`${open.sefer.unitWord} ${u.n}${u.done ? ", learned" : ""}${u.n === open.next?.unit ? ", holding here" : ""}`}
+                        className={`relative h-11 rounded-lg text-[15px] transition-colors hover:border-brown ${squareClass(u.done, u.n === open.next?.unit)} ${u.n === shownUnit ? "ring-2 ring-amber-text ring-offset-2 ring-offset-cream" : ""}`}>
+                        {u.n}
+                        {u.done && <span className="absolute top-0 right-1 text-[10px]" aria-hidden="true">✓</span>}
+                      </button>
                     ))}
                   </div>
+                  {unit && (
+                    <div ref={unitPanel} className="mt-8 scroll-mt-24 scroll-mb-32" aria-live="polite">
+                      <h2 className="serif-heading lining-nums text-2xl font-bold text-brown text-center mb-3">{open.sefer.unitWord} {unit.n}</h2>
+                      <ul className="divide-y divide-brown/10 border-y border-brown/10">
+                        {unit.shiurim.map((s) => <ShiurRow key={s.id} sefer={open.sefer} shiur={s} p={progress[s.id]} playing={playingId === s.id} onPlay={onPlay} />)}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              )}
+              {loose.length > 0 && (
+                <div className="mt-8">
+                  {open.units.length > 0 && <h2 className="serif-heading lining-nums text-2xl font-bold text-brown text-center mb-3">Also in this sefer</h2>}
+                  <ul className="divide-y divide-brown/10 border-y border-brown/10">
+                    {loose.map((s) => <ShiurRow key={s.id} sefer={open.sefer} shiur={s} p={progress[s.id]} playing={playingId === s.id} onPlay={onPlay} />)}
+                  </ul>
                 </div>
               )}
-
-              {/* Tabs */}
-              <div ref={tabSectionRef} className="flex gap-1 mb-6 border-b border-brown/10 scroll-mt-20">
-                {TABS.map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`px-5 py-2.5 text-sm font-semibold transition-colors relative ${activeTab === tab.id
-                      ? "text-amber"
-                      : "text-brown/40 hover:text-brown/70"
-                      }`}
-                  >
-                    {tab.label}
-                    {activeTab === tab.id && (
-                      <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-amber rounded-full" />
-                    )}
-                  </button>
-                ))}
-              </div>
-
-              {/* Individual Shiurim (All / In Progress / Completed tabs) */}
-              {activeTab !== "by-series" && (
-                filteredShiurItems.length === 0 ? (
-                  <div className="text-center py-16">
-                    <p className="text-brown/40 text-lg">
-                      {activeTab === "completed"
-                        ? "Keep going! You haven't finished any shiurim yet."
-                        : activeTab === "in-progress"
-                          ? "No shiurim in progress right now."
-                          : "No shiurim to show."}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {filteredShiurItems.map((rs) => (
-                      <ShiurListCard
-                        key={rs.shiurId}
-                        rs={rs}
-                        onPlay={handlePlay}
-                        isCurrentlyPlaying={playerState.currentShiur?.id === rs.shiurId && playerState.isPlaying}
-                      />
-                    ))}
-                  </div>
-                )
-              )}
-
-              {/* By Series tab */}
-              {activeTab === "by-series" && (
-                filteredCards.length === 0 ? (
-                  <div className="text-center py-16">
-                    <p className="text-brown/40 text-lg">No series to show.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {filteredCards.map((s) => {
-                      const pct = s.episodeCount > 0 ? Math.round((s.completedCount / s.episodeCount) * 100) : 0;
-                      return (
-                        <Link key={s.slug} href={`/shiurim/${s.slug}`}
-                          className="block bg-white border border-amber/15 rounded-xl p-6 shadow-sm hover:shadow-md hover:border-amber/30 transition-all group">
-                          <div className="flex items-center justify-between gap-4 mb-4">
-                            <div className="flex-1 min-w-0">
-                              <h3 className="text-brown font-bold text-xl group-hover:text-amber transition-colors">{s.name}</h3>
-                              <p className="text-brown/50 text-sm mt-1">
-                                <span className="font-semibold text-brown/70">{s.completedCount}</span> / {s.episodeCount} shiurim completed
-                                <span className="text-brown/30 mx-2">·</span>
-                                Last listened {formatRelativeTime(s.lastListened)}
-                              </p>
-                            </div>
-                            <span className="inline-flex items-center gap-2 bg-amber text-white text-sm font-semibold rounded-xl px-5 py-2.5 shrink-0 shadow-sm group-hover:bg-amber-light transition-colors">
-                              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-                              Continue
-                            </span>
-                          </div>
-                          <div className="h-2.5 bg-brown/8 rounded-full overflow-hidden">
-                            <div className="h-full bg-amber rounded-full transition-all" style={{ width: `${pct}%` }} />
-                          </div>
-                          <div className="flex items-center justify-between mt-2">
-                            <p className="text-brown/40 text-xs">{pct}% complete</p>
-                            {s.lastShiurProgress > 0 && s.lastShiurProgress < 100 && (
-                              <p className="text-amber text-xs font-medium">Current shiur: {s.lastShiurProgress}% listened</p>
-                            )}
-                          </div>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                )
-              )}
-
-              {/* Browse More */}
-              <div className="mt-10 text-center">
-                <Link href="/" className="inline-flex items-center gap-2 border-2 border-amber/30 text-brown px-8 py-3 rounded-xl font-semibold hover:bg-amber/5 transition-colors">
-                  <svg className="w-5 h-5 text-amber" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                  </svg>
-                  Browse More Shiurim
+              <div className="mt-8 text-center">
+                <Link href={`/shiurim/${open.sefer.slug}`} className="inline-flex items-center min-h-11 px-8 rounded-xl border border-amber text-brown font-semibold hover:bg-tan transition-colors">
+                  All {open.total} shiurim
                 </Link>
               </div>
             </>
           )}
         </div>
       </section>
+      <AuthModal isOpen={showAuthModal} onClose={() => setShowAuthModal(false)} />
     </main>
   );
 }
