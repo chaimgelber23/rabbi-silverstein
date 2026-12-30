@@ -10,3 +10,10 @@ Baseline: brown bands (#1E1513), gold serif headings (Playfair) centered, cream 
 - Also: a shiur counts for its own sefer wherever it was played; playing a learned shiur again keeps its mark; signed-out visitors see the learning saved on their device.
 - Menu: the My Learning link is gold while you are on it. Footer copyright line made readable.
 - Evidence: 32/32 browser checks at 320 to 1440 on a production build. No real-phone test.
+
+## 2026-12-30: My Learning color A, Gold (owner picked A: "a and make live")
+- Owner: keeps the page and its layout ("I like what I have"); wants some color on the page. Two new layouts were turned down.
+- Before: white boxes, light gold learned squares, white holding square with a dark border.
+- After: soft gold strip (#F6EBD3) behind each sefer name, learned squares deep gold (#7A5A22) with white, the holding square solid site gold with a dark border, section names and Learned in deep gold.
+- Unchanged: brown top, gold play button, layout, words, every other page.
+- Shown and not picked: green, blue, wine.

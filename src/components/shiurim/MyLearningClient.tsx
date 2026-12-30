@@ -109,20 +109,20 @@ function PlayIcon({ playing, className = "w-4 h-4" }: { playing: boolean; classN
 }
 
 /** The one gold button on each sefer: plays the shiur you are up to. */
-function ContinueLine({ h, progress, playing, onPlay }: {
-  h: Holding; progress: ProgressMap; playing: boolean; onPlay: (sefer: LearningSefer, s: LearningShiur) => void;
+function ContinueLine({ h, progress, playing, onCream = false, onPlay }: {
+  h: Holding; progress: ProgressMap; playing: boolean; onCream?: boolean; onPlay: (sefer: LearningSefer, s: LearningShiur) => void;
 }) {
   if (!h.next) return null;
   const p = progress[h.next.id];
   const label = playing ? "Playing now" : heard(p) && !p.completed ? `Continue from ${clock(p.currentTime)}` : "Next shiur";
   return (
     <button onClick={() => onPlay(h.sefer, h.next!)}
-      className="w-full flex items-center gap-4 rounded-xl bg-tan hover:bg-amber/20 px-4 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-text">
+      className={`w-full flex items-center gap-4 rounded-xl px-4 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-text ${onCream ? "bg-gold-tint hover:bg-gold-line" : "bg-cream hover:bg-gold-tint"}`}>
       <span className="shrink-0 w-11 h-11 rounded-full bg-amber text-brown flex items-center justify-center">
         <PlayIcon playing={playing} className="w-5 h-5" />
       </span>
       <span className="min-w-0">
-        <span className="block text-[#755820] text-sm font-semibold">{label}</span>
+        <span className="block text-gold-deep text-sm font-semibold">{label}</span>
         <span className="block text-brown font-semibold leading-snug" dir="auto">{h.next.title}</span>
       </span>
     </button>
@@ -130,9 +130,9 @@ function ContinueLine({ h, progress, playing, onPlay }: {
 }
 
 function squareClass(done: boolean, here: boolean): string {
-  if (here) return "border-2 border-brown bg-white text-brown font-bold";
-  if (done) return "border border-amber bg-amber text-brown font-semibold";
-  return "border border-brown/20 bg-white text-brown/70";
+  if (here) return "border-2 border-brown bg-amber text-brown font-bold";
+  if (done) return "border border-gold-deep bg-gold-deep text-white font-semibold";
+  return "border border-gold-line bg-white text-brown/75";
 }
 
 function ShiurRow({ sefer, shiur, p, playing, note, onPlay }: {
@@ -143,14 +143,14 @@ function ShiurRow({ sefer, shiur, p, playing, note, onPlay }: {
   return (
     <li className="flex items-center gap-3 py-1.5">
       <button onClick={() => onPlay(sefer, shiur)} aria-label={`${playing ? "Pause" : "Play"} ${shiur.title}`}
-        className={`shrink-0 w-11 h-11 rounded-full flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-text ${playing ? "bg-amber text-brown" : "bg-tan text-amber-text hover:bg-amber hover:text-brown"}`}>
+        className={`shrink-0 w-11 h-11 rounded-full flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-text ${playing ? "bg-amber text-brown" : "bg-gold-tint text-gold-deep hover:bg-amber hover:text-brown"}`}>
         <PlayIcon playing={playing} />
       </button>
       <Link href={shiurHref(sefer.slug, shiur)} className="flex-1 min-w-0 min-h-12 py-1 flex flex-col justify-center hover:text-amber-text transition-colors">
         <span className="block text-[15px] font-semibold leading-snug" dir="auto">{shiur.title}</span>
         {note && <span className="block text-sm text-brown/65">{note}</span>}
       </Link>
-      {state && <span className={`shrink-0 text-sm ${p?.completed ? "text-amber-text font-semibold" : "text-brown/65"}`}>{state}</span>}
+      {state && <span className={`shrink-0 text-sm ${p?.completed ? "text-gold-deep font-semibold" : "text-brown/65"}`}>{state}</span>}
     </li>
   );
 }
@@ -301,17 +301,18 @@ export default function MyLearningClient({ sefarim }: { sefarim: LearningSefer[]
             <>
               <div className="space-y-5">
                 {holdings.map((h) => (
-                  <article key={h.sefer.slug} className="bg-white border border-amber/30 rounded-2xl p-5 sm:p-6">
-                    <button onClick={() => openSefer(h.sefer.slug)} className="group w-full flex items-center justify-between gap-4 text-left mb-4">
+                  <article key={h.sefer.slug} className="bg-white border border-gold-line rounded-2xl overflow-hidden">
+                    <button onClick={() => openSefer(h.sefer.slug)} className="group w-full flex items-center justify-between gap-4 bg-gold-tint px-5 sm:px-6 py-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-text">
                       <span className="min-w-0">
-                        <span className="block serif-heading lining-nums text-2xl font-bold text-brown leading-tight group-hover:text-amber-text transition-colors">{fullName(h.sefer)}</span>
-                        <span className="block text-brown/70 mt-1">
-                          {whereText(h)}{h.units.length > 0 && h.next && <span className="text-brown/60 ml-3">{h.done} of {h.total} learned</span>}
+                        <span className="block serif-heading lining-nums text-2xl font-bold text-gold-deep leading-tight group-hover:text-brown transition-colors">{fullName(h.sefer)}</span>
+                        <span className="block text-brown/80 mt-1">
+                          {whereText(h)}{h.units.length > 0 && h.next && <span className="ml-3">{h.done} of {h.total} learned</span>}
                         </span>
                       </span>
-                      <span className="shrink-0 text-2xl text-amber-text" aria-hidden="true">›</span>
+                      <span className="shrink-0 text-2xl text-gold-deep" aria-hidden="true">›</span>
                     </button>
 
+                    <div className="p-5 sm:p-6">
                     <ContinueLine h={h} progress={progress} playing={!!h.next && playingId === h.next.id} onPlay={onPlay} />
 
                     <button onClick={() => openSefer(h.sefer.slug)} className={`block w-full ${h.units.length > 0 ? "mt-4" : "mt-1 -mb-3 py-4"}`} aria-label={`Open ${fullName(h.sefer)}: ${h.done} of ${h.total} learned`}>
@@ -324,16 +325,17 @@ export default function MyLearningClient({ sefarim }: { sefarim: LearningSefer[]
                           ))}
                         </span>
                       ) : (
-                        <span className="block h-2 rounded-full bg-tan overflow-hidden" aria-hidden="true">
-                          <span className="block h-full rounded-full bg-amber" style={{ width: `${(h.done / h.total) * 100}%` }} />
+                        <span className="block h-2 rounded-full bg-gold-tint overflow-hidden" aria-hidden="true">
+                          <span className="block h-full rounded-full bg-gold-deep" style={{ width: `${(h.done / h.total) * 100}%` }} />
                         </span>
                       )}
                     </button>
+                    </div>
                   </article>
                 ))}
               </div>
 
-              <h2 className="serif-heading lining-nums text-2xl font-bold text-brown text-center mt-12 mb-3">Recently played</h2>
+              <h2 className="serif-heading lining-nums text-2xl font-bold text-gold-deep text-center mt-12 mb-3">Recently played</h2>
               <ul className="divide-y divide-brown/10 border-y border-brown/10">
                 {(showAllRecent ? played : played.slice(0, RECENT_FIRST)).map(({ sefer, shiur, p }) => (
                   <ShiurRow key={shiur.id} sefer={sefer} shiur={shiur} p={p} playing={playingId === shiur.id} note={when(p)} onPlay={onPlay} />
@@ -353,7 +355,7 @@ export default function MyLearningClient({ sefarim }: { sefarim: LearningSefer[]
           {/* ── One sefer: Continue, its perakim, the shiurim in the chosen perek ── */}
           {open && (
             <>
-              <ContinueLine h={open} progress={progress} playing={!!open.next && playingId === open.next.id} onPlay={onPlay} />
+              <ContinueLine h={open} onCream progress={progress} playing={!!open.next && playingId === open.next.id} onPlay={onPlay} />
               {open.units.length > 0 && (
                 <>
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-2 mt-8">
@@ -368,7 +370,7 @@ export default function MyLearningClient({ sefarim }: { sefarim: LearningSefer[]
                   </div>
                   {unit && (
                     <div ref={unitPanel} className="mt-8 scroll-mt-24 scroll-mb-32" aria-live="polite">
-                      <h2 className="serif-heading lining-nums text-2xl font-bold text-brown text-center mb-3">{open.sefer.unitWord} {unit.n}</h2>
+                      <h2 className="serif-heading lining-nums text-2xl font-bold text-gold-deep text-center mb-3">{open.sefer.unitWord} {unit.n}</h2>
                       <ul className="divide-y divide-brown/10 border-y border-brown/10">
                         {unit.shiurim.map((s) => <ShiurRow key={s.id} sefer={open.sefer} shiur={s} p={progress[s.id]} playing={playingId === s.id} onPlay={onPlay} />)}
                       </ul>
@@ -378,7 +380,7 @@ export default function MyLearningClient({ sefarim }: { sefarim: LearningSefer[]
               )}
               {loose.length > 0 && (
                 <div className="mt-8">
-                  {open.units.length > 0 && <h2 className="serif-heading lining-nums text-2xl font-bold text-brown text-center mb-3">Also in this sefer</h2>}
+                  {open.units.length > 0 && <h2 className="serif-heading lining-nums text-2xl font-bold text-gold-deep text-center mb-3">Also in this sefer</h2>}
                   <ul className="divide-y divide-brown/10 border-y border-brown/10">
                     {loose.map((s) => <ShiurRow key={s.id} sefer={open.sefer} shiur={s} p={progress[s.id]} playing={playingId === s.id} onPlay={onPlay} />)}
                   </ul>

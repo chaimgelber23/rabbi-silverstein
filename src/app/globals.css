@@ -6,6 +6,9 @@
   --color-amber: #C4A265;
   --color-amber-light: #D4B87A;
   --color-amber-text: #8A6A2E;
+  --color-gold-deep: #7A5A22;
+  --color-gold-line: #E6D3A8;
+  --color-gold-tint: #F6EBD3;
   --color-sienna: #7A5440;
   --color-cream: #FFF8F0;
   --color-tan: #F5EDE3;
@@ -18,6 +21,9 @@
   --color-amber: var(--color-amber);
   --color-amber-light: var(--color-amber-light);
   --color-amber-text: var(--color-amber-text);
+  --color-gold-deep: var(--color-gold-deep);
+  --color-gold-line: var(--color-gold-line);
+  --color-gold-tint: var(--color-gold-tint);
   --color-sienna: var(--color-sienna);
   --color-cream: var(--color-cream);
   --color-tan: var(--color-tan);
