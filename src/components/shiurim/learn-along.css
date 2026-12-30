@@ -12,7 +12,9 @@
 .la button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 6px; }
 .la .he { font-family: var(--font-hebrew), "Frank Ruhl Libre", serif; direction: rtl; text-align: right; }
 .la .eyebrow { font-size: 11px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: var(--gold-d); }
-.la .serif { font-family: var(--font-serif), "Playfair Display", serif; letter-spacing: -.01em; }
+/* Reading font of every follow-along, same as the Steinhauer site (Chaim, 2026-12-30). Hebrew inside it uses Frank Ruhl Libre. */
+.la { --follow: var(--font-follow), "Newsreader", var(--font-hebrew), "Frank Ruhl Libre", Georgia, serif; }
+.la .serif { font-family: var(--follow); letter-spacing: -.01em; }
 
 /* listening area */
 .la-listen { display: grid; grid-template-columns: 320px 1fr; gap: 28px; align-items: start; }
@@ -39,8 +41,11 @@
 
 /* now panel */
 .la .now-kind { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.la .now h2 { font-size: clamp(23px, 2.6vw, 31px); line-height: 1.15; margin: 6px 0 14px; font-weight: 700; }
-.la .rav { font-size: 16.5px; color: var(--navy); }
+.la .now h2 { font-size: clamp(23px, 2.6vw, 31px); line-height: 1.15; margin: 6px 0 14px; font-weight: 400; }
+.la .rav { font: 400 19.2px/1.8 var(--follow); color: var(--navy); }
+.la .rav .fol { font: 400 16px/1.55 var(--font-display), system-ui, sans-serif; }
+.la .rav .term { font-weight: 500; border-bottom: 0; text-decoration: underline dotted 1.5px var(--gold); text-underline-offset: 4px; }
+@media (max-width: 620px) { .la .rav { font-size: 18.25px; } }
 .la .rav p { margin: 0 0 12px; padding-left: 14px; border-left: 2px solid transparent; color: var(--ink-3); transition: color .35s, border-color .35s; }
 .la .rav p.cur { color: var(--navy); border-left-color: var(--gold); }
 .la .rav-label { font-size: 11px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 8px; }
@@ -93,7 +98,7 @@
 
 /* review at the end */
 .la .review { margin-top: 28px; background: var(--card); border-radius: 18px; box-shadow: var(--shadow); padding: 18px 20px; }
-.la .review h3 { font-family: var(--font-serif), "Playfair Display", serif; font-size: 21px; margin: 6px 0 8px; font-weight: 700; }
+.la .review h3 { font-family: var(--follow); font-size: 22px; margin: 6px 0 8px; font-weight: 400; }
 .la .rq { border-top: 1px solid var(--line); padding: 12px 0; }
 .la .rq .q { font-weight: 700; }
 .la .rq .a { color: var(--ink-2); margin-top: 6px; font-size: 14.5px; }

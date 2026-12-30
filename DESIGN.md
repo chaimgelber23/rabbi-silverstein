@@ -17,3 +17,10 @@ Baseline: brown bands (#1E1513), gold serif headings (Playfair) centered, cream 
 - After: soft gold strip (#F6EBD3) behind each sefer name, learned squares deep gold (#7A5A22) with white, the holding square solid site gold with a dark border, section names and Learned in deep gold.
 - Unchanged: brown top, gold play button, layout, words, every other page.
 - Shown and not picked: green, blue, wine.
+
+## 2026-12-30: follow-along font (owner: the follow-along text the same as the Steinhauer site)
+- Owner: "the other doesn't look nice"; every follow-along, now and in the future, uses this font. Follow-along only, the rest of the site stays.
+- Before: the Rav's words in Inter 16.5px, step heading and review heading in Playfair bold.
+- After: Newsreader regular, 19.2px (18.25px on a phone), line height 1.8; Hebrew inside it Frank Ruhl Libre. Word meanings: medium weight, dotted gold line close under the word.
+- Hebrew sources show without trop marks: Frank Ruhl Libre has none, so browsers mixed in another font. Vowels stay; the data is unchanged.
+- Unchanged: step list, labels, play bar, header, colors, layout.
